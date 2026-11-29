@@ -24,7 +24,7 @@ x-app: &app
     TESSERY_COOKIE_SECURE: "true"
     TESSERY_TRUST_PROXY: "true"
     TESSERY_COMPOSE_DIR: ${TESSERY_COMPOSE_DIR:-}
-    RUST_LOG: ${RUST_LOG:-info,tower_http=info,sqlx=warn}
+    RUST_LOG: ${RUST_LOG:-info,tower_http=debug,sqlx=warn}
     TESSERY_LOG_JSON: "${TESSERY_LOG_JSON:-true}"
   volumes:
     - tesserydata:/var/lib/tessery
