@@ -32,7 +32,7 @@
     "react-redux": "^9.3.0",
     "remark-gfm": "^4.0.1",
     "simple-icons": "^15.22.0",
-    "sucrase": "^3.35.0"
+    "sucrase": "^3.35.1"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
