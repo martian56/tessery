@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { generateAll } from '../src/codegen'
 import { runOp } from '../src/domain/ops'
-import { saasTemplate } from '../src/templates/saas'
 import { blankTemplate } from '../src/templates/blank'
+import { TEMPLATES } from '../src/templates'
+import type { ProjectDoc } from '../src/domain/types'
 
 const run = promisify(execFile)
 
@@ -70,42 +71,79 @@ function fixture() {
   return doc
 }
 
-async function main() {
-  const filter = process.argv.slice(2)
-  const out = join(tmpdir(), 'tessery-codegen-check')
-  rmSync(out, { recursive: true, force: true })
-  const files = { ...generateAll(fixture()), ...Object.fromEntries(Object.entries(generateAll(saasTemplate())).filter(([p]) => p.startsWith('apps/'))) }
+interface Target { id: string; dir: string; label: string }
+
+function write(out: string, files: Record<string, string>) {
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(out, path)), { recursive: true })
     writeFileSync(join(out, path), content)
   }
-  const targets = [...SERVICES.map((s) => `services/${s.name}`), 'apps/dashboard'].filter((t) => !filter.length || filter.some((f) => t.includes(f)))
-  console.log(`generated ${Object.keys(files).length} files into ${out}; building ${targets.length} images`)
+}
 
-  const results: { target: string; ok: boolean; seconds: number; tail?: string }[] = []
+function buildable(doc: ProjectDoc, files: Record<string, string>, root: string, where: string): Target[] {
+  return Object.keys(files).filter((p) => /^(services|apps)\/[^/]+\/Dockerfile$/.test(p)).map((p) => {
+    const dir = p.replace(/\/Dockerfile$/, '')
+    const node = doc.nodes.find((n) => n.name === dir.split('/')[1])
+    const stack = [node?.config.language, node?.config.framework].filter(Boolean).join(' ') || 'Next.js'
+    return { id: `${root}/${dir}`, dir: `${root}/${dir}`, label: `${stack}, ${where}` }
+  })
+}
+
+async function main() {
+  const filter = process.argv.slice(2)
+  const out = join(tmpdir(), 'tessery-codegen-check')
+  const logs = process.env.LOG_DIR
+  rmSync(out, { recursive: true, force: true })
+  const doc = fixture()
+  const files = generateAll(doc)
+  write(join(out, 'languages'), files)
+  const all: Target[] = SERVICES.map((s) => ({
+    id: `languages/services/${s.name}`,
+    dir: `languages/services/${s.name}`,
+    label: `${[s.language, s.framework ?? s.style].filter(Boolean).join(' ')}${s.kind ? ` ${s.kind}` : ''}, language fixture`,
+  }))
+  for (const t of TEMPLATES) {
+    const tdoc = t.build()
+    const tfiles = generateAll(tdoc)
+    write(join(out, 'templates', t.id), tfiles)
+    all.push(...buildable(tdoc, tfiles, `templates/${t.id}`, `${t.name} template`))
+  }
+  const targets = all.filter((t) => !filter.length || filter.some((f) => t.id.includes(f)))
+  if (!targets.length) {
+    console.log(`nothing matches ${filter.join(' ')}`)
+    process.exit(1)
+  }
+  console.log(`generated into ${out}; building ${targets.length} images`)
+  if (logs) mkdirSync(logs, { recursive: true })
+
+  const results: { target: Target; ok: boolean; seconds: number; tail?: string }[] = []
   const queue = [...targets]
+  const tag = (t: Target) => `tessery-check/${t.id.replace(/[^a-z0-9]+/g, '-')}`
   const workers = Array.from({ length: Number(process.env.JOBS ?? 3) }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
       const started = Date.now()
       try {
-        await run('docker', ['build', '-q', '-t', `tessery-check/${t.split('/')[1]}`, join(out, t)], { maxBuffer: 64 * 1024 * 1024 })
+        await run('docker', ['build', '-q', '-t', tag(t), join(out, t.dir)], { maxBuffer: 64 * 1024 * 1024 })
         results.push({ target: t, ok: true, seconds: (Date.now() - started) / 1000 })
-        console.log(`ok    ${t}`)
-        await run('docker', ['rmi', '-f', `tessery-check/${t.split('/')[1]}`]).catch(() => undefined)
+        console.log(`ok    ${t.id} (${t.label})`)
+        await run('docker', ['rmi', '-f', tag(t)]).catch(() => undefined)
         if (process.env.PRUNE) await run('docker', ['builder', 'prune', '-af']).catch(() => undefined)
       } catch (e) {
         const err = e as { stderr?: string; stdout?: string }
-        const tail = `${err.stderr ?? ''}${err.stdout ?? ''}`.trim().split('\n').slice(-25).join('\n')
+        const log = `${err.stderr ?? ''}${err.stdout ?? ''}`.trim()
+        const tail = log.split('\n').slice(-25).join('\n')
         results.push({ target: t, ok: false, seconds: (Date.now() - started) / 1000, tail })
-        console.log(`FAIL  ${t}\n${tail}\n`)
+        console.log(`FAIL  ${t.id} (${t.label})\n${tail}\n`)
+        if (logs) writeFileSync(join(logs, `${t.id.replace(/\//g, '__')}.log`), log)
       }
     }
   })
   await Promise.all(workers)
   const failed = results.filter((r) => !r.ok)
   console.log(`\n${results.length - failed.length}/${results.length} built`)
+  if (logs && failed.length) writeFileSync(join(logs, 'failed.md'), failed.map((f) => `- \`${f.target.id}\`: ${f.target.label}`).join('\n') + '\n')
   if (failed.length) {
-    console.log(`failed: ${failed.map((f) => f.target).join(', ')}`)
+    console.log(`failed: ${failed.map((f) => `${f.target.id} (${f.target.label})`).join(', ')}`)
     process.exit(1)
   }
 }
