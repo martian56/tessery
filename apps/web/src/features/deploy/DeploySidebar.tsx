@@ -12,6 +12,7 @@ import { fmtUsd, timeAgo } from '@/lib/format'
 import { useDockerHostLabel } from './useDockerHostLabel'
 import { NotificationsDialog } from './NotificationsDialog'
 import s from './Deploy.module.css'
+import { onProviders } from '@/lib/target'
 
 export function DeploySidebar() {
   const hostLabel = useDockerHostLabel()
@@ -39,10 +40,10 @@ export function DeploySidebar() {
           const kind = e.target?.kind ?? 'git'
           return (
             <button key={e.id} className={clsx(s.env, envId === e.id && s.on)} style={{ '--env': envColor(e.id) } as React.CSSProperties} onClick={() => dispatch(ui.setEnv(e.id))}>
-              <div className={s.envTop}><Dot color={color} pulse={!!stage?.pending || !!stage?.active} /><b>{e.name}</b>{kind === 'git' && <span className={s.cost}>{fmtUsd(projectCost(doc.nodes, e))}</span>}</div>
+              <div className={s.envTop}><Dot color={color} pulse={!!stage?.pending || !!stage?.active} /><b>{e.name}</b>{onProviders(e.target) && <span className={s.cost}>{fmtUsd(projectCost(doc.nodes, e))}</span>}</div>
               <div className={s.envMeta}>
-                {kind === 'git'
-                  ? <><span style={{ color: PROVIDER_BY_ID[e.defaultProvider]?.color }}>{PROVIDER_BY_ID[e.defaultProvider]?.name}</span> · {e.defaultRegion} · your CI deploys</>
+                {onProviders(e.target)
+                  ? <><span style={{ color: PROVIDER_BY_ID[e.defaultProvider]?.color }}>{PROVIDER_BY_ID[e.defaultProvider]?.name}</span> · {e.defaultRegion} · {kind === 'cloud' ? `Tessery runs Terraform${e.approval ? ' · approval' : ''}` : 'your CI deploys'}</>
                   : <>{e.target?.kind === 'docker' ? `Docker on ${hostLabel(e.target)}` : 'Kubernetes'}{e.approval ? ' · approval' : ''}</>}
               </div>
               <div className={s.envMeta}>

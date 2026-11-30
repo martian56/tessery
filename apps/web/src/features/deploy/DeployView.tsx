@@ -17,6 +17,7 @@ import { Badge, Button, Empty, Select, Spacer, Toolbar, Tooltip, toast, type Ton
 import { fmtUsd, timeAgo } from '@/lib/format'
 import { useDockerHostLabel } from './useDockerHostLabel'
 import s from './Deploy.module.css'
+import { onProviders } from '@/lib/target'
 
 const STATUS_TONE: Record<ReleaseStatus, Tone> = { pending: 'warn', queued: 'info', deploying: 'info', released: 'ok', rejected: 'err', cancelled: 'neutral', failed: 'err' }
 
@@ -42,11 +43,11 @@ export function DeployView() {
   const rows = useMemo(() => env ? doc.nodes.map((n) => ({ n, pl: effectivePlacement(n, env), c: checkPlacement(n, env), overridden: !!env.overrides[n.id] })) : [], [doc.nodes, env])
   const byProvider = useMemo(() => { const m = new Map<string, number>(); rows.forEach((r) => m.set(r.pl.providerId, (m.get(r.pl.providerId) ?? 0) + r.c.monthly)); return [...m.entries()].sort((a, b) => b[1] - a[1]) }, [rows])
   const kind = env?.target?.kind ?? 'git'
-  const containers = useMemo(() => (env && kind !== 'git' ? workloads(doc, env) : []), [doc, env, kind])
-  const urls = useMemo(() => (env && kind !== 'git' ? new Map(plan(doc, env).endpoints.map((e) => [e.name, e.url])) : new Map<string, string>()), [doc, env, kind])
+  const containers = useMemo(() => (env && !onProviders(env.target) ? workloads(doc, env) : []), [doc, env, kind])
+  const urls = useMemo(() => (env && !onProviders(env.target) ? new Map(plan(doc, env).endpoints.map((e) => [e.name, e.url])) : new Map<string, string>()), [doc, env, kind])
   if (!env) return <Empty title="No environments" />
   const total = byProvider.reduce((a, [, v]) => a + v, 0)
-  const invalid = (env.target?.kind ?? 'git') === 'git' ? rows.filter((r) => !r.c.ok) : []
+  const invalid = onProviders(env.target) ? rows.filter((r) => !r.c.ok) : []
 
   const rollBack = async (checkpointId: string, seq: number) => {
     const r = await release({ pid: doc.id, env: env.id, checkpointId, note: `roll back to checkpoint ${seq}` })
@@ -60,7 +61,7 @@ export function DeployView() {
         <b>{env.name}</b>
         <Badge>{env.strategy}</Badge>
         {env.approval && <Badge tone="warn">approval</Badge>}
-        <span className="muted" style={{ fontSize: 11 }}>{(env.target?.kind ?? 'git') === 'git' ? `${rows.length} nodes across ${byProvider.length} provider${byProvider.length === 1 ? '' : 's'} · ${fmtUsd(total)}/mo` : `${rows.length} nodes`}</span>
+        <span className="muted" style={{ fontSize: 11 }}>{onProviders(env.target) ? `${rows.length} nodes across ${byProvider.length} provider${byProvider.length === 1 ? '' : 's'} · ${fmtUsd(total)}/mo` : `${rows.length} nodes`}</span>
         {invalid.length > 0 && <Badge tone="err">{invalid.length} invalid placement{invalid.length === 1 ? '' : 's'}</Badge>}
         <Spacer />
         <NewCheckpointButton />
@@ -70,7 +71,7 @@ export function DeployView() {
           <div className={s.blockHead}>Pipeline<span className="muted">checkpoints move left to right. Each environment only accepts what the one before it already runs.</span></div>
           <PipelineBoard />
         </section>
-        {kind !== 'git' ? (
+        {!onProviders(env.target) ? (
           <section className={s.block}>
             <div className={s.blockHead}>Containers<span className="muted">what {env.name} runs on {kind === 'docker' ? (env.target?.kind === 'docker' && (env.target.host || env.target.server) ? hostLabel(env.target) : 'the Docker engine next to Tessery') : 'Kubernetes'}. Everything, including databases, runs as a container.</span></div>
             <table className={s.table}>
