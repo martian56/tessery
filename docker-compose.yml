@@ -16,7 +16,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:8.12-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports: ["16379:6379"]
     volumes: ["redisdata:/data"]
