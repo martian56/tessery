@@ -15,7 +15,7 @@
     "terraform:fixtures": "esbuild scripts/terraform-fixtures.ts --bundle --platform=node --format=esm --alias:react/jsx-runtime=./scripts/jsx-stub.ts --loader:.txt=text --outfile=dist/terraform-fixtures.mjs --log-level=warning && node dist/terraform-fixtures.mjs"
   },
   "devDependencies": {
-    "@types/node": "26.6.5",
+    "@types/node": "26.6.11",
     "@types/react": "^19.3.0",
     "esbuild": "0.25.12",
     "typescript": "5.9.3"
