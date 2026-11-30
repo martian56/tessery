@@ -13,12 +13,22 @@ use std::time::Duration;
 use tessery_mq::Mq;
 use tracing_subscriber::EnvFilter;
 
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
+    let json = std::env::var("TESSERY_LOG_JSON")
+        .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    if json {
+        tracing_subscriber::fmt().with_env_filter(filter).json().init();
+    } else {
+        tracing_subscriber::fmt().with_env_filter(filter).init();
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn")))
-        .init();
+    init_tracing();
     let db_url = std::env::var("TESSERY_DATABASE_URL").context("TESSERY_DATABASE_URL is required")?;
     let amqp_url = std::env::var("TESSERY_AMQP_URL").context("TESSERY_AMQP_URL is required")?;
     let db = tessery_db::connect(&db_url, 5).await.context("connecting to Postgres")?;

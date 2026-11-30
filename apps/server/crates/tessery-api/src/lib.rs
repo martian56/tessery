@@ -28,7 +28,7 @@ use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetReques
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::timeout::TimeoutLayer;
-use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
 
 pub const CSRF_HEADER: &str = "x-tessery-csrf";
 
@@ -161,7 +161,15 @@ pub fn app(state: AppState) -> Router {
             .layer(SetRequestIdLayer::new(request_id.clone(), MakeRequestUuid))
             .layer(
                 TraceLayer::new_for_http()
-                    .make_span_with(DefaultMakeSpan::new().include_headers(false))
+                    .make_span_with(|req: &Request| {
+                        tracing::debug_span!(
+                            target: "tower_http::trace",
+                            "request",
+                            method = %req.method(),
+                            path = %req.uri().path(),
+                            version = ?req.version()
+                        )
+                    })
                     .on_response(DefaultOnResponse::new().latency_unit(LatencyUnit::Millis)),
             )
             .layer(PropagateRequestIdLayer::new(request_id)),

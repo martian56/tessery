@@ -163,3 +163,4 @@ Cloud, Azure, Hetzner or DigitalOcean:
 | The site doesn't load after an update | `docker logs tessery-updater`, then `docker compose logs server`. Roll back by hand if the new version doesn't start. |
 | The Updates page says updates are turned off | `TESSERY_COMPOSE_DIR` in `.env` is empty. |
 | No update shows although a release is out | The server looks at GitHub at most every ten minutes. **Check now** looks again. A `dev` build never offers updates. |
+| Something fails and you need the details | Read the server and worker logs, see [Reading Tessery's logs](operations/logs.md). |

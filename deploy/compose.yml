@@ -1,7 +1,14 @@
 name: tessery
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app: &app
   restart: unless-stopped
+  logging: *logging
   environment: &appenv
     TESSERY_DATABASE_URL: postgres://tessery:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/tessery
     TESSERY_REDIS_URL: redis://redis:6379
@@ -18,7 +25,8 @@ x-app: &app
     TESSERY_TRUST_PROXY: "true"
     TESSERY_COMPOSE_DIR: ${TESSERY_COMPOSE_DIR:-}
     TESSERY_RUNNER_NETWORK: tessery_default
-    RUST_LOG: ${RUST_LOG:-info}
+    RUST_LOG: ${RUST_LOG:-info,tower_http=debug,sqlx=warn}
+    TESSERY_LOG_JSON: "${TESSERY_LOG_JSON:-true}"
   volumes:
     - tesserydata:/var/lib/tessery
     - /var/run/docker.sock:/var/run/docker.sock
@@ -46,6 +54,7 @@ services:
   caddy:
     image: lucaslorentz/caddy-docker-proxy:2.13.1-alpine
     restart: unless-stopped
+    logging: *logging
     labels:
       tessery.proxy: "true"
     environment:
@@ -62,6 +71,7 @@ services:
   postgres:
     image: postgres:18
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: tessery
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -76,6 +86,7 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
+    logging: *logging
     command: ["redis-server", "--appendonly", "yes"]
     volumes: ["redisdata:/data"]
     healthcheck:
@@ -87,6 +98,7 @@ services:
   seaweedfs:
     image: chrislusf/seaweedfs:3.80
     restart: unless-stopped
+    logging: *logging
     environment:
       S3_SECRET_KEY: ${TESSERY_S3_SECRET_KEY}
     entrypoint: ["/bin/sh", "-c"]
@@ -105,6 +117,7 @@ services:
   rabbitmq:
     image: rabbitmq:4-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       RABBITMQ_DEFAULT_USER: tessery
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
