@@ -7,3 +7,4 @@ dist/
 /apps/server/target/
 /apps/server/data/
 *.tsbuildinfo
+/apps/web/coverage/
