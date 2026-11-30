@@ -163,6 +163,7 @@ pub fn app(state: AppState) -> Router {
                 TraceLayer::new_for_http()
                     .make_span_with(|req: &Request| {
                         tracing::debug_span!(
+                            target: "tower_http::trace",
                             "request",
                             method = %req.method(),
                             path = %req.uri().path(),
