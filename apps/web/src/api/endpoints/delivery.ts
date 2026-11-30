@@ -38,6 +38,10 @@ export const deliveryApi = baseApi.injectEndpoints({
       query: ({ pid, env }) => ({ url: `/projects/${pid}/environments/${env}/stop`, method: 'POST' }),
       invalidatesTags: ['Pipeline', 'Releases'],
     }),
+    destroyEnv: b.mutation<void, { pid: string; env: string }>({
+      query: ({ pid, env }) => ({ url: `/projects/${pid}/environments/${env}/destroy`, method: 'POST' }),
+      invalidatesTags: ['Pipeline', 'Releases', 'Secrets'],
+    }),
     releaseLog: b.query<ReleaseLog, { id: string; after: number }>({ query: ({ id, after }) => ({ url: `/releases/${id}/logs`, params: { after } }) }),
 
     secrets: b.query<SecretInfo[], { pid: string; env: string }>({ query: ({ pid, env }) => `/projects/${pid}/environments/${env}/secrets`, providesTags: ['Secrets'] }),
@@ -66,6 +70,6 @@ export const deliveryApi = baseApi.injectEndpoints({
 export const {
   useCheckpointsQuery, useCreateCheckpointMutation, useLazyCheckpointDocQuery, useCheckpointDiffQuery,
   usePipelineQuery, useReleasesQuery, useLazyReleasePreviewQuery, useCreateReleaseMutation, useDecideReleaseMutation,
-  useStopEnvMutation, useLazyReleaseLogQuery, useSecretsQuery, usePutSecretMutation, useDeleteSecretMutation, useCheckKubernetesMutation,
+  useStopEnvMutation, useDestroyEnvMutation, useLazyReleaseLogQuery, useSecretsQuery, usePutSecretMutation, useDeleteSecretMutation, useCheckKubernetesMutation,
   useRemoteQuery, usePutRemoteMutation, useDeleteRemoteMutation, usePushRemoteMutation,
 } = deliveryApi

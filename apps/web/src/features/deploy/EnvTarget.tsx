@@ -16,6 +16,7 @@ type Kind = DeployTarget['kind']
 const DEFAULTS: Record<Kind, DeployTarget> = {
   docker: { kind: 'docker' },
   kubernetes: { kind: 'kubernetes' },
+  cloud: { kind: 'cloud' },
   git: { kind: 'git' },
 }
 
@@ -32,7 +33,14 @@ export function TargetSection({ doc, env }: { doc: ProjectDoc; env: Environment 
   return (
     <Section title="Deploys to">
       <Segmented<Kind> value={target.kind} onChange={(k) => set(DEFAULTS[k])}
-        options={[{ value: 'docker', label: 'Docker' }, { value: 'kubernetes', label: 'Kubernetes' }, { value: 'git', label: 'Git only' }]} />
+        options={[{ value: 'docker', label: 'Docker' }, { value: 'kubernetes', label: 'Kubernetes' }, { value: 'cloud', label: 'Cloud' }, { value: 'git', label: 'Git only' }]} />
+      {target.kind === 'cloud' && (
+        <div className={s.hint}>
+          Tessery creates the nodes placed on cloud providers with Terraform, using the accounts connected under Integrations. Each release
+          shows the plan first, and when the environment needs approval, applying waits for it. Variables without a default, such as
+          ssh_public_key, come from the secret with the same name in capitals, and outputs such as connection strings are saved as secrets.
+        </div>
+      )}
       {target.kind === 'docker' && (
         <>
           <RunsOn target={target} onChange={(p) => patch(p)} />
