@@ -33,7 +33,9 @@ jobs:
           - { name: Rust, filter: languages/services/rust- }
           - { name: Java Kotlin Scala, filter: languages/services/java- languages/services/kotlin- languages/services/scala- }
           - { name: C# Ruby PHP Elixir, filter: languages/services/csharp- languages/services/ruby- languages/services/php- languages/services/elixir- }
-          - { name: Swift C++ Zig, filter: languages/services/swift- languages/services/cpp- languages/services/zig- }
+          - { name: Swift, filter: languages/services/swift- }
+          - { name: C++, filter: languages/services/cpp- }
+          - { name: Zig, filter: languages/services/zig- }
           - { name: Task tracker, filter: templates/tasks/ }
           - { name: B2B SaaS, filter: templates/saas/ }
           - { name: Realtime chat, filter: templates/chat/ }
@@ -45,6 +47,7 @@ jobs:
         working-directory: packages/core
     env:
       JOBS: "2"
+      CODEGEN_CACHE: gha
     steps:
       - uses: actions/checkout@v4
 
@@ -53,6 +56,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: packages/core/package-lock.json
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: crazy-max/ghaction-github-runtime@v3
 
       - run: npm ci
       - run: npm run verify:codegen -- ${{ matrix.filter }}

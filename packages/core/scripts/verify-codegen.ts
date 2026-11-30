@@ -119,11 +119,16 @@ async function main() {
   const results: { target: Target; ok: boolean; seconds: number; tail?: string }[] = []
   const queue = [...targets]
   const tag = (t: Target) => `tessery-check/${t.id.replace(/[^a-z0-9]+/g, '-')}`
+  const build = (t: Target) => {
+    if (process.env.CODEGEN_CACHE !== 'gha') return ['build', '-q', '-t', tag(t), join(out, t.dir)]
+    const scope = tag(t).split('/')[1]
+    return ['buildx', 'build', '--load', '-q', '-t', tag(t), '--cache-from', `type=gha,scope=${scope}`, '--cache-to', `type=gha,mode=max,scope=${scope}`, join(out, t.dir)]
+  }
   const workers = Array.from({ length: Number(process.env.JOBS ?? 3) }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
       const started = Date.now()
       try {
-        await run('docker', ['build', '-q', '-t', tag(t), join(out, t.dir)], { maxBuffer: 64 * 1024 * 1024 })
+        await run('docker', build(t), { maxBuffer: 64 * 1024 * 1024 })
         results.push({ target: t, ok: true, seconds: (Date.now() - started) / 1000 })
         console.log(`ok    ${t.id} (${t.label})`)
         await run('docker', ['rmi', '-f', tag(t)]).catch(() => undefined)
