@@ -3,6 +3,7 @@ import { TECH_BY_ID } from '../../catalog/technologies'
 import { devCompose, dockerPublicHost, envCompose, envExample, isHostname, slug } from './compose'
 import { manifests, namespaceOf, publicHost } from './kubernetes'
 import { contract } from './contract'
+import { terraform } from '../terraform'
 import { connection, hostPort, secrets, workloads, type SecretSpec } from './runtime'
 
 export * from './runtime'
@@ -19,6 +20,8 @@ export interface DeployPlan {
   endpoints: { name: string; url: string }[]
   rollout: { kind: 'deployment' | 'statefulset'; name: string }[]
   checks: { name: string; port: number; path: string }[]
+  /** Terraform folders a cloud target runs, one per provider. */
+  infra?: string[]
   autoRollback: boolean
   strategy: Environment['strategy']
 }
@@ -45,6 +48,10 @@ export function plan(doc: ProjectDoc, env: Environment): DeployPlan {
     }
     return []
   })
+  if (target.kind === 'cloud') {
+    const infra = Object.keys(terraform(doc, env)).filter((f) => f.endsWith('/versions.tf')).map((f) => f.slice(0, -'/versions.tf'.length))
+    return { version: 1, project: slug(doc.name), env: env.id, target, builds: [], secrets: [], endpoints, rollout: [], checks: [], autoRollback: false, strategy: env.strategy, infra }
+  }
   return {
     version: 1,
     project: slug(doc.name),

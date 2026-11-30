@@ -13,6 +13,9 @@ import { azure } from './azure'
 
 export const TF_PROVIDERS: Record<string, TfProvider> = { aws, gcp, azure, hetzner, digitalocean }
 
+/** Git environments get Terraform to run elsewhere; cloud environments have Tessery run it. */
+export const usesTerraform = (env: Environment) => ['git', 'cloud'].includes(env.target?.kind ?? 'git')
+
 export function hasCloudInit(n: SystemNode, env: Environment): boolean {
   const t = TECH_BY_ID[n.techId]
   return effectivePlacement(n, env).mode === 'self-hosted' && t.category !== 'client' && !t.saas && !!t.image
@@ -61,7 +64,7 @@ function gap(n: SystemNode, env: Environment, region: string): string | undefine
 }
 
 export function terraformProblems(doc: ProjectDoc, env: Environment): { nodeId: string; message: string }[] {
-  if ((env.target?.kind ?? 'git') !== 'git') return []
+  if (!usesTerraform(env)) return []
   return [...provisioned(doc, env)].flatMap(([pid, nodes]) => {
     const region = providerRegion(pid, nodes, env)
     return nodes.flatMap((n) => {
