@@ -122,7 +122,7 @@ async function main() {
   const build = (t: Target) => {
     if (process.env.CODEGEN_CACHE !== 'gha') return ['build', '-q', '-t', tag(t), join(out, t.dir)]
     const scope = tag(t).split('/')[1]
-    return ['buildx', 'build', '--load', '-q', '-t', tag(t), '--cache-from', `type=gha,scope=${scope}`, '--cache-to', `type=gha,mode=max,scope=${scope}`, join(out, t.dir)]
+    return ['buildx', 'build', '--load', '-q', '-t', tag(t), '--cache-from', `type=gha,scope=${scope}`, '--cache-to', `type=gha,mode=max,ignore-error=true,scope=${scope}`, join(out, t.dir)]
   }
   const workers = Array.from({ length: Number(process.env.JOBS ?? 3) }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
