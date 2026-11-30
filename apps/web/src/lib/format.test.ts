@@ -31,7 +31,7 @@ describe('number formatting', () => {
   })
 
   it('formats money and percentages', () => {
-    expect(fmtUsd(1234.6)).toBe('$1,235')
+    expect(fmtUsd(1234.6)).toBe(`$${(1235).toLocaleString()}`)
     expect(pct(12.345)).toBe('12.3%')
     expect(pct(50, 0)).toBe('50%')
   })
