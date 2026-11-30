@@ -87,10 +87,11 @@ describe('project slice', () => {
   })
 
   it('keeps at most 150 undo steps', () => {
-    let s = open()
-    for (let i = 0; i < 160; i++) s = reducer(s, addNode(`n${i}`))
+    let s = apply(open(), addNode('n'))
+    const id = s.doc!.nodes[0].id
+    for (let i = 0; i < 160; i++) s = reducer(s, a.edited({ op: 'updateNode', args: { id, patch: { name: `n${i}` } } }))
     expect(s.past).toHaveLength(150)
-    expect(s.past[0].nodes).toHaveLength(10)
+    expect(s.past[0].nodes[0].name).toBe('n9')
   })
 
   it('checkpoint saves an undo step and dropCheckpoint takes it back', () => {
