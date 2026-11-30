@@ -12,8 +12,12 @@ const raw = fetchBaseQuery({
   },
 })
 
+export const navigation = {
+  assign: (url: string) => window.location.assign(url),
+}
+
 export function restartSignedOut() {
-  window.location.assign('/')
+  navigation.assign('/')
 }
 
 const PUBLIC = new Set(['/auth/me', '/auth/login', '/setup'])
