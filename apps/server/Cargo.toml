@@ -21,7 +21,7 @@ tessery-update = { path = "crates/tessery-update" }
 
 aes-gcm = "0.10"
 anyhow = "1.0.104"
-base64 = "0.22"
+base64 = "0.23"
 ring = "0.17"
 dotenvy = "0.15.7"
 argon2 = "0.6"
@@ -43,7 +43,7 @@ sha1 = "0.11"
 hmac = "0.13"
 data-encoding = "2.11"
 subtle = "2.6"
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 prost = "0.14"
 tar = "0.4"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid", "time", "json"] }
