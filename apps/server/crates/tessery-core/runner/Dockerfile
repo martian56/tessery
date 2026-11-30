@@ -1,4 +1,4 @@
-FROM docker:28-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d
+FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
 ARG KUBECTL=v1.33.4
 ARG TERRAFORM=1.13.5
 RUN apk add --no-cache jq curl openssh-client \
