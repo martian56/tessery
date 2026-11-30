@@ -338,6 +338,9 @@ ${m.routes.map((r) => `${comment(stepLines(r.op), '//', '        ')}
 `
   f[`${m.dir}/Dockerfile`] = `FROM swift:6.1 AS build
 WORKDIR /src
+COPY Package.swift Package.resolved* ./
+RUN mkdir -p Sources/App && echo 'import Vapor' > Sources/App/main.swift \\
+ && swift build -c release --static-swift-stdlib && rm -rf Sources
 COPY . .
 RUN swift build -c release --static-swift-stdlib && cp "$(swift build -c release --show-bin-path)/App" /app
 

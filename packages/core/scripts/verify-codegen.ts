@@ -89,7 +89,16 @@ function buildable(doc: ProjectDoc, files: Record<string, string>, root: string,
   })
 }
 
+// Node ids come from the clock and Math.random, and they end up in the generated code. Pinning both makes every run
+// generate the same files, so unchanged images come straight from the build cache.
+function deterministic() {
+  let seed = 42
+  Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  Date.now = () => Date.UTC(2026, 0, 1)
+}
+
 async function main() {
+  deterministic()
   const filter = process.argv.slice(2)
   const out = join(tmpdir(), 'tessery-codegen-check')
   const logs = process.env.LOG_DIR
@@ -119,11 +128,16 @@ async function main() {
   const results: { target: Target; ok: boolean; seconds: number; tail?: string }[] = []
   const queue = [...targets]
   const tag = (t: Target) => `tessery-check/${t.id.replace(/[^a-z0-9]+/g, '-')}`
+  const build = (t: Target) => {
+    if (process.env.CODEGEN_CACHE !== 'gha') return ['build', '-q', '-t', tag(t), join(out, t.dir)]
+    const scope = tag(t).split('/')[1]
+    return ['buildx', 'build', '--load', '-q', '-t', tag(t), '--cache-from', `type=gha,scope=${scope}`, '--cache-to', `type=gha,mode=max,ignore-error=true,scope=${scope}`, join(out, t.dir)]
+  }
   const workers = Array.from({ length: Number(process.env.JOBS ?? 3) }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
       const started = Date.now()
       try {
-        await run('docker', ['build', '-q', '-t', tag(t), join(out, t.dir)], { maxBuffer: 64 * 1024 * 1024 })
+        await run('docker', build(t), { maxBuffer: 64 * 1024 * 1024 })
         results.push({ target: t, ok: true, seconds: (Date.now() - started) / 1000 })
         console.log(`ok    ${t.id} (${t.label})`)
         await run('docker', ['rmi', '-f', tag(t)]).catch(() => undefined)
