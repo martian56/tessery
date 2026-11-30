@@ -36,6 +36,10 @@ fn state_store() -> Result<StateStore> {
     })
 }
 
+fn state_prefix(project: Uuid, env: &str) -> String {
+    format!("terraform/{project}/{env}/")
+}
+
 fn backend(store: &StateStore) -> String {
     let q = |v: &str| serde_json::to_string(v).expect("strings serialize");
     format!(
@@ -50,29 +54,43 @@ fn backend(store: &StateStore) -> String {
     )
 }
 
-/// Extra `docker create` arguments for a runner that runs Terraform.
-pub(crate) fn runner_args(project: Uuid) -> Vec<String> {
-    let mut args = vec!["-e".into(), format!("TESSERY_PROJECT={project}"), "-v".into(), PLUGINS_VOLUME.into()];
-    if let Ok(network) = std::env::var("TESSERY_RUNNER_NETWORK")
-        && !network.trim().is_empty()
-    {
-        args.extend(["--network".into(), network.trim().to_owned()]);
-    }
-    args
+/// What a Terraform run needs besides the checkpoint: credentials, variables and the state backend as files, and the
+/// providers the design dropped that still hold state, so their resources are removed rather than left running.
+pub(crate) struct Prepared {
+    pub files: Vec<(String, Vec<u8>)>,
+    pub retired: Vec<String>,
+    pub providers: Vec<String>,
 }
 
-/// The files a Terraform run needs: credentials and variables to export, and where the state lives.
-pub(crate) async fn files(ctx: &Ctx, project: Uuid, env: &str, plan: &Value) -> Result<Vec<(String, Vec<u8>)>> {
+pub(crate) async fn prepare(ctx: &Ctx, project: Uuid, env: &str, plan: &Value) -> Result<Prepared> {
     let key = ctx.secret_key.as_ref().ok_or_else(|| anyhow!("TESSERY_SECRET_KEY is not set on the worker"))?;
+    let store = state_store()?;
+    store.s3.ensure_bucket(&store.bucket).await.map_err(|e| anyhow!("preparing the Terraform state bucket: {e}"))?;
+
+    let current: Vec<String> = plan["infra"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|dir| dir.rsplit('/').next().unwrap_or(dir).to_owned())
+        .collect();
+    let prefix = state_prefix(project, env);
+    let stored =
+        store.s3.list(&store.bucket, &prefix).await.map_err(|e| anyhow!("listing the Terraform state: {e}"))?;
+    let retired: Vec<String> = stored
+        .iter()
+        .filter_map(|o| o.key.strip_prefix(&prefix)?.strip_suffix(".tfstate").map(str::to_owned))
+        .filter(|pid| !current.contains(pid) && plan["retired"].get(pid).is_some())
+        .collect();
+
     let org = tessery_db::servers::org_of_project(&ctx.db, project).await?;
     let connected = tessery_db::integrations::list(&ctx.db, org).await?;
     let mut vars = Vec::new();
-    for dir in plan["infra"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        let provider = dir.rsplit('/').next().unwrap_or(dir);
-        let name = tessery_cloud::provider(provider).map_or(provider, |p| p.name);
-        let account = connected.iter().find(|i| i.provider == provider).ok_or_else(|| {
+    for provider in current.iter().chain(&retired) {
+        let name = tessery_cloud::provider(provider).map_or(provider.as_str(), |p| p.name);
+        let account = connected.iter().find(|i| &i.provider == provider).ok_or_else(|| {
             anyhow!(
-                "{env} places nodes on {name}; connect a {name} account under Integrations so Tessery can create them"
+                "{env} has resources on {name}; connect a {name} account under Integrations so Tessery can manage them"
             )
         })?;
         let (_, cipher) = tessery_db::integrations::secret(&ctx.db, org, account.id).await?;
@@ -87,12 +105,46 @@ pub(crate) async fn files(ctx: &Ctx, project: Uuid, env: &str, plan: &Value) -> 
     let mut all = secret_vars(&secrets);
     all.extend(vars);
 
-    let store = state_store()?;
-    store.s3.ensure_bucket(&store.bucket).await.map_err(|e| anyhow!("preparing the Terraform state bucket: {e}"))?;
-    Ok(vec![
-        (".tessery/terraform.env".into(), exports(&all).into_bytes()),
-        (".tessery/backend.hcl".into(), backend(&store).into_bytes()),
-    ])
+    let providers = current.into_iter().chain(retired.iter().cloned()).collect();
+    Ok(Prepared {
+        files: vec![
+            (".tessery/terraform.env".into(), exports(&all).into_bytes()),
+            (".tessery/backend.hcl".into(), backend(&store).into_bytes()),
+        ],
+        retired,
+        providers,
+    })
+}
+
+/// Extra `docker create` arguments for a runner that runs Terraform.
+pub(crate) fn runner_args(project: Uuid, prepared: &Prepared) -> Vec<String> {
+    let mut args = vec![
+        "-e".into(),
+        format!("TESSERY_PROJECT={project}"),
+        "-e".into(),
+        format!("TESSERY_RETIRED={}", prepared.retired.join(" ")),
+        "-v".into(),
+        PLUGINS_VOLUME.into(),
+        "--add-host".into(),
+        "host.docker.internal:host-gateway".into(),
+    ];
+    if let Ok(network) = std::env::var("TESSERY_RUNNER_NETWORK")
+        && !network.trim().is_empty()
+    {
+        args.extend(["--network".into(), network.trim().to_owned()]);
+    }
+    args
+}
+
+/// Deletes the state of providers whose resources Terraform has just removed.
+pub(crate) async fn forget(project: Uuid, env: &str, providers: &[String], log: &Log) {
+    let Ok(store) = state_store() else { return };
+    for pid in providers {
+        let key = format!("{}{pid}.tfstate", state_prefix(project, env));
+        if let Err(e) = store.s3.delete(&store.bucket, &key).await {
+            log.line(format!("Could not delete the empty Terraform state for {pid}: {e}"));
+        }
+    }
 }
 
 /// Holds the environment's Terraform lock until the returned transaction is dropped.
@@ -106,6 +158,15 @@ pub(crate) async fn lock(
     log.line(format!("Waiting for any other Terraform run on {env} to finish"));
     db::lock_terraform(&mut tx, project, env).await?;
     Ok(tx)
+}
+
+pub(crate) fn seal(ctx: &Ctx, plans: &[u8]) -> Result<Vec<u8>> {
+    Ok(ctx.secret_key.as_ref().ok_or_else(|| anyhow!("TESSERY_SECRET_KEY is not set on the worker"))?.encrypt(plans))
+}
+
+pub(crate) fn open(ctx: &Ctx, sealed: &[u8]) -> Result<Vec<u8>> {
+    let key = ctx.secret_key.as_ref().ok_or_else(|| anyhow!("TESSERY_SECRET_KEY is not set on the worker"))?;
+    key.decrypt(sealed).context("reading the saved Terraform plan")
 }
 
 /// Saves what Terraform outputs, such as connection strings, as environment secrets.
@@ -136,9 +197,14 @@ pub async fn plan(ctx: &Ctx, release_id: Uuid) -> Result<()> {
     }
     let log = Log::start(ctx.db.clone(), Some(release_id));
     log.line(format!("::step::Planning checkpoint {} for {}", release.checkpoint_seq, release.env_key));
-    match crate::deploy::run(ctx, &release, &log, crate::deploy::Action::Plan).await {
-        Ok(_) => log.line("::step::The plan is saved. Approving the release applies exactly this plan."),
-        Err(e) => log.line(format!("::error::{e:#}")),
+    let run = crate::deploy::run(ctx, &release, &log, crate::deploy::Action::Plan);
+    match tokio::time::timeout(crate::deploy::DEPLOY_TIMEOUT, run).await {
+        Ok(Ok(_)) => log.line("::step::The plan is saved. Approving the release applies exactly this plan."),
+        Ok(Err(e)) => log.line(format!("::error::{e:#}")),
+        Err(_) => {
+            crate::deploy::remove_container(ctx, &format!("tessery-plan-{release_id}")).await;
+            log.line("::error::the plan took longer than 30 minutes");
+        }
     }
     log.close().await;
     Ok(())

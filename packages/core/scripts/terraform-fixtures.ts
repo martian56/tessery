@@ -6,7 +6,7 @@ import { TECHNOLOGIES, TECH_BY_ID } from '../src/catalog/technologies'
 import { defaultPlacement } from '../src/catalog/placement'
 import { newNode } from '../src/domain/builders'
 import { normalizeDoc } from '../src/domain/normalize'
-import { TF_PROVIDERS, terraform, terraformProblems } from '../src/codegen/terraform'
+import { TF_PROVIDERS, emptyConfig, terraform, terraformProblems } from '../src/codegen/terraform'
 import { vpsFiles } from '../src/codegen/infra'
 import type { ProjectDoc } from '../src/domain/types'
 
@@ -36,5 +36,14 @@ for (const [name, build] of docs) {
     dirs += Object.keys(files).filter((f) => f.endsWith('/versions.tf')).length
     for (const p of terraformProblems(doc, env)) console.log(`${name} on ${pid}: ${p.message}`)
   }
+}
+for (const pid of Object.keys(TF_PROVIDERS).filter((p) => !only || only.includes(p))) {
+  const doc = normalizeDoc(blankTemplate('retired'))
+  for (const [file, body] of Object.entries(emptyConfig(doc, doc.environments[0], pid))) {
+    const path = join(out, `retired-${pid}`, file)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, body)
+  }
+  dirs++
 }
 console.log(`wrote ${dirs} Terraform directories to ${out}`)

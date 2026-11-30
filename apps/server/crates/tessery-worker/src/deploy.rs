@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use tessery_core::runner::{DOCKERFILE, SCRIPT};
-const DEPLOY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(crate) const DEPLOY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_LINE: usize = 4000;
 
 #[derive(Clone, Debug)]
@@ -289,11 +289,24 @@ pub(crate) async fn run(ctx: &Ctx, r: &Release, log: &Log, action: Action) -> Re
     if action == Action::Plan && !cloud {
         return Ok(Vec::new());
     }
-    let extra = if cloud {
+    let prepared = if cloud {
         let plan_value: Value = serde_json::from_slice(&plan_raw).unwrap_or_default();
-        crate::cloud::files(ctx, r.project_id, &r.env_key, &plan_value).await?
+        Some(crate::cloud::prepare(ctx, r.project_id, &r.env_key, &plan_value).await?)
     } else {
-        Vec::new()
+        None
+    };
+    let saved = if cloud && action == Action::Deploy {
+        match db::plans(&ctx.db, r.id).await? {
+            Some(sealed) => Some(crate::cloud::open(ctx, &sealed)?),
+            None if r.decided_at.is_some() => {
+                bail!(
+                    "this release was approved without a saved Terraform plan; request it again so a new plan is reviewed"
+                )
+            }
+            None => None,
+        }
+    } else {
+        None
     };
     ensure_runner_image(cfg, log).await?;
     let lock = if cloud { Some(crate::cloud::lock(ctx, r.project_id, &r.env_key, log).await?) } else { None };
@@ -301,15 +314,12 @@ pub(crate) async fn run(ctx: &Ctx, r: &Release, log: &Log, action: Action) -> Re
     let name = format!("tessery-{}-{}", if action == Action::Plan { "plan" } else { "deploy" }, r.id);
     let tag = &r.commit_sha[..12.min(r.commit_sha.len())];
     let _ = docker(cfg, &["rm", "-f", &name]).await;
-    let volume = format!("{}:/var/run/docker.sock", cfg.socket);
     let mut args: Vec<String> = vec![
         "create".into(),
         "--name".into(),
         name.clone(),
         "--label".into(),
         "tessery.release".into(),
-        "-v".into(),
-        volume,
         "-e".into(),
         format!("TESSERY_ENV={}", r.env_key),
         "-e".into(),
@@ -321,36 +331,48 @@ pub(crate) async fn run(ctx: &Ctx, r: &Release, log: &Log, action: Action) -> Re
         "-e".into(),
         format!("TESSERY_ACTION={}", if action == Action::Plan { "plan" } else { "deploy" }),
     ];
-    if cloud {
-        args.extend(crate::cloud::runner_args(r.project_id));
+    match &prepared {
+        Some(p) => args.extend(crate::cloud::runner_args(r.project_id, p)),
+        None => args.extend(["-v".into(), format!("{}:/var/run/docker.sock", cfg.socket)]),
     }
     args.extend([cfg.image(), "sh".into(), "/work/.tessery/run.sh".into()]);
     docker(cfg, &args.iter().map(String::as_str).collect::<Vec<_>>()).await.context("creating the runner container")?;
+    let extra = prepared.as_ref().map(|p| p.files.as_slice()).unwrap_or_default();
     let result = async {
         log.step("Copying checkpoint files");
         let files = repo.archive(&r.commit_sha).await?;
         copy_in(cfg, &name, "/work", &files).await?;
-        copy_in(cfg, &name, "/work", &private_files(&values, kind, &extra)?).await?;
-        if cloud
-            && action == Action::Deploy
-            && let Some(plans) = db::plans(&ctx.db, r.id).await?
-        {
-            copy_in(cfg, &name, "/work/.tessery", &plans).await?;
+        copy_in(cfg, &name, "/work", &private_files(&values, kind, extra)?).await?;
+        if let Some(plans) = &saved {
+            copy_in(cfg, &name, "/work/.tessery", plans).await?;
         }
         let out = stream(cfg, &name, log).await?;
-        match action {
-            Action::Plan => db::save_plans(&ctx.db, r.id, &copy_out(cfg, &name, "/work/.tessery/plans").await?).await?,
-            Action::Deploy if cloud => {
-                crate::cloud::save_outputs(ctx, r.project_id, &r.env_key, &out.outputs, log).await?
+        match (action, &prepared) {
+            (Action::Plan, _) => {
+                let plans = crate::cloud::seal(ctx, &copy_out(cfg, &name, "/work/.tessery/plans").await?)?;
+                if !db::save_plans(&ctx.db, r.id, &plans).await? {
+                    bail!("the release was decided while the plan ran, so this plan isn't kept");
+                }
             }
-            Action::Deploy => {}
+            (Action::Deploy, Some(p)) => {
+                crate::cloud::save_outputs(ctx, r.project_id, &r.env_key, &out.outputs, log).await?;
+                crate::cloud::forget(r.project_id, &r.env_key, &p.retired, log).await;
+            }
+            (Action::Deploy, None) => {}
         }
         Ok(out.endpoints)
     }
     .await;
     let _ = docker(cfg, &["rm", "-f", &name]).await;
+    if cloud && action == Action::Deploy {
+        db::delete_plans(&ctx.db, r.id).await?;
+    }
     drop(lock);
     result
+}
+
+pub(crate) async fn remove_container(ctx: &Ctx, name: &str) {
+    let _ = docker(&ctx.runner, &["rm", "-f", name]).await;
 }
 
 async fn rollback(ctx: &Ctx, failed: &Release, log: &Log) -> Option<String> {
@@ -431,19 +453,16 @@ pub async fn teardown(ctx: &Ctx, req: TeardownRequest<'_>) -> Result<()> {
         log.close().await;
         return Ok(());
     }
-    let extra = if cloud { crate::cloud::files(ctx, project, env, plan).await? } else { Vec::new() };
+    let prepared = if cloud { Some(crate::cloud::prepare(ctx, project, env, plan).await?) } else { None };
     ensure_runner_image(cfg, &log).await?;
     let lock = if cloud { Some(crate::cloud::lock(ctx, project, env, &log).await?) } else { None };
     let name = format!("tessery-teardown-{project}-{env}");
     let _ = docker(cfg, &["rm", "-f", &name]).await;
-    let volume = format!("{}:/var/run/docker.sock", cfg.socket);
     let action = if destroy { "TESSERY_ACTION=destroy" } else { "TESSERY_ACTION=stop" };
     let mut args: Vec<String> = vec![
         "create".into(),
         "--name".into(),
         name.clone(),
-        "-v".into(),
-        volume,
         "-e".into(),
         action.into(),
         "-e".into(),
@@ -453,12 +472,14 @@ pub async fn teardown(ctx: &Ctx, req: TeardownRequest<'_>) -> Result<()> {
         "-e".into(),
         host_env,
     ];
-    if cloud {
-        args.extend(crate::cloud::runner_args(project));
+    match &prepared {
+        Some(p) => args.extend(crate::cloud::runner_args(project, p)),
+        None => args.extend(["-v".into(), format!("{}:/var/run/docker.sock", cfg.socket)]),
     }
     args.extend([cfg.image(), "sh".into(), "/work/.tessery/run.sh".into()]);
     docker(cfg, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
-    let result = async {
+    let extra = prepared.as_ref().map(|p| p.files.as_slice()).unwrap_or_default();
+    let work = async {
         match commit.filter(|_| cloud) {
             Some(commit) => {
                 let repo = ctx.repos.open(project).await.context("opening the project repository")?;
@@ -475,14 +496,23 @@ pub async fn teardown(ctx: &Ctx, req: TeardownRequest<'_>) -> Result<()> {
                 copy_in(cfg, &name, "/work", &b.into_inner()?).await?;
             }
         }
-        copy_in(cfg, &name, "/work", &private_files(&values, kind, &extra)?).await?;
+        copy_in(cfg, &name, "/work", &private_files(&values, kind, extra)?).await?;
         stream(cfg, &name, &log).await
-    }
-    .await;
+    };
+    let result = match tokio::time::timeout(DEPLOY_TIMEOUT, work).await {
+        Ok(r) => r.map(drop),
+        Err(_) => Err(anyhow!("tearing down {env} took longer than 30 minutes")),
+    };
     let _ = docker(cfg, &["rm", "-f", &name]).await;
+    if result.is_ok() && destroy {
+        if let Some(p) = &prepared {
+            crate::cloud::forget(project, env, &p.providers, &log).await;
+        }
+        db::clear_head(&ctx.db, project, env).await?;
+    }
     drop(lock);
     log.close().await;
-    result.map(drop)
+    result
 }
 
 pub(crate) async fn server_connection(

@@ -220,32 +220,46 @@ EOF
 }
 
 # A plan saved before approval is applied as it is, so what gets created is what the approver saw.
+terraform_in() {
+  dir=$1
+  pid=$(basename "$dir")
+  saved=/work/.tessery/plans/$pid.tfplan
+  flock /terraform/.lock terraform -chdir="$dir" init -no-color -input=false \
+    -backend-config=/work/.tessery/backend.hcl -backend-config="key=terraform/$TESSERY_PROJECT/$TESSERY_ENV/$pid.tfstate"
+  case "$action" in
+    plan)
+      terraform -chdir="$dir" plan -no-color -input=false -out="$saved"
+      ;;
+    deploy)
+      [ -f "$saved" ] || terraform -chdir="$dir" plan -no-color -input=false -out="$saved"
+      step "Applying the plan for $pid"
+      terraform -chdir="$dir" apply -no-color -input=false "$saved"
+      terraform -chdir="$dir" output -json | jq -c 'to_entries[] | {name: .key, value: .value.value}' | while read -r o; do
+        echo "::output::$o"
+      done
+      ;;
+    destroy)
+      terraform -chdir="$dir" destroy -no-color -input=false -auto-approve
+      ;;
+  esac
+}
+
 cloud() {
   . /work/.tessery/terraform.env
   export TF_IN_AUTOMATION=1 TF_INPUT=0 TF_PLUGIN_CACHE_DIR=/terraform/plugins
   mkdir -p "$TF_PLUGIN_CACHE_DIR" /work/.tessery/plans
   for dir in $(jq -r '.infra[]?' "$plan"); do
-    pid=$(basename "$dir")
-    saved=/work/.tessery/plans/$pid.tfplan
-    step "Terraform for $pid"
-    flock /terraform/.lock terraform -chdir="$dir" init -no-color -input=false \
-      -backend-config=/work/.tessery/backend.hcl -backend-config="key=terraform/$TESSERY_PROJECT/$TESSERY_ENV/$pid.tfstate"
-    case "$action" in
-      plan)
-        terraform -chdir="$dir" plan -no-color -input=false -out="$saved"
-        ;;
-      deploy)
-        [ -f "$saved" ] || terraform -chdir="$dir" plan -no-color -input=false -out="$saved"
-        step "Applying the plan for $pid"
-        terraform -chdir="$dir" apply -no-color -input=false "$saved"
-        terraform -chdir="$dir" output -json | jq -c 'to_entries[] | {name: .key, value: .value.value}' | while read -r o; do
-          echo "::output::$o"
-        done
-        ;;
-      destroy)
-        terraform -chdir="$dir" destroy -no-color -input=false -auto-approve
-        ;;
-    esac
+    step "Terraform for $(basename "$dir")"
+    terraform_in "$dir"
+  done
+  for pid in ${TESSERY_RETIRED:-}; do
+    dir=/work/.tessery/retired/$pid
+    mkdir -p "$dir"
+    jq -r --arg p "$pid" '.retired[$p] | keys[]' "$plan" | while read -r f; do
+      jq -r --arg p "$pid" --arg f "$f" '.retired[$p][$f]' "$plan" > "$dir/$f"
+    done
+    step "Removing what earlier releases created on $pid"
+    terraform_in "$dir"
   done
 }
 

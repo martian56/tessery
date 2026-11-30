@@ -377,7 +377,6 @@ pub async fn destroy_env(
         .await?
         .ok_or_else(|| ApiError::Conflict(format!("Tessery hasn't created anything in {env}")))?;
     state.mq.publish(job).await.map_err(|e| ApiError::Internal(anyhow::anyhow!(e)))?;
-    db::clear_head(&state.db, project, &env).await?;
     audit::record(
         &state.db,
         &p,
@@ -945,6 +944,14 @@ async fn decide(
     let current = db::get_release(&mut *tx, release).await?;
     if current.status != ReleaseStatus::Pending {
         return Err(ApiError::Conflict("this release was already decided".into()));
+    }
+    if matches!(verdict, Verdict::Approve)
+        && runs_terraform(&state, r.project_id, &r.commit_sha, &r.env_key).await
+        && !db::has_plans(&mut *tx, release).await?
+    {
+        return Err(ApiError::Conflict(
+            "the Terraform plan for this release isn't ready; wait for it, or if it failed, fix the cause and request the release again".into(),
+        ));
     }
     let runner =
         matches!(verdict, Verdict::Approve) && needs_runner(&state, r.project_id, &r.commit_sha, &r.env_key).await;
