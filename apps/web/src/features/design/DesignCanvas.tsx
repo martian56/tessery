@@ -17,6 +17,7 @@ import { NodeView, type CanvasNode } from './NodeView'
 import { EdgeView, type CanvasEdge } from './EdgeView'
 import { useCommands } from '@/features/shell/commands'
 import s from './DesignCanvas.module.css'
+import { onProviders } from '@/lib/target'
 
 const nodeTypes = { tessery: NodeView }
 const edgeTypes = { tessery: EdgeView }
@@ -57,7 +58,7 @@ function Canvas() {
   const animate = !!live && doc.edges.length <= MAX_ANIMATED_EDGES
   const base: CanvasNode[] = useMemo(() => doc.nodes.map((n) => ({
     id: n.id, type: 'tessery', position: { x: n.x, y: n.y }, selected: selected.has(n.id), measured: sizes[n.id], initialWidth: 200, initialHeight: 80,
-    data: { node: n, env, live: live?.nodes[n.id], dim: !visible(n.techId), showProvider: showProviders && (env?.target?.kind ?? 'git') === 'git' },
+    data: { node: n, env, live: live?.nodes[n.id], dim: !visible(n.techId), showProvider: showProviders && onProviders(env?.target) },
   })), [doc.nodes, selected, env, live, visible, showProviders, sizes])
   const nodes = useMemo(() => (dragging ? base.map((n) => (dragging[n.id] ? { ...n, position: dragging[n.id], dragging: true } : n)) : base), [base, dragging])
 

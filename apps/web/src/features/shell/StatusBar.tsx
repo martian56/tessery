@@ -7,6 +7,7 @@ import { useLiveResult } from '@/features/live/useLiveSimulation'
 import { fmtMs, fmtNum, fmtUsd } from '@/lib/format'
 import { API_URL } from '@/config/env'
 import s from './StatusBar.module.css'
+import { onProviders } from '@/lib/target'
 
 export function StatusBar() {
   const dispatch = useAppDispatch()
@@ -31,7 +32,7 @@ export function StatusBar() {
       <button className={s.btn} onClick={() => dispatch(ui.setDock('problems'))}>
         {problems.length ? <><span className={errs ? s.bad : s.warn}>{errs ? `✕ ${errs}` : ''}{errs && problems.length - errs ? ' · ' : ''}{problems.length - errs ? `⚠ ${problems.length - errs}` : ''}</span></> : <span className={s.ok}>✓ valid</span>}
       </button>
-      {env && (env.target?.kind ?? 'git') === 'git'
+      {env && onProviders(env.target)
         ? <span>{env.name}: <b>{fmtUsd(cost)}</b>/mo</span>
         : <span>{env?.name}: <b>{env?.target?.kind === 'kubernetes' ? 'Kubernetes' : 'Docker'}</b></span>}
       <span title={API_URL}>{API_URL}</span>

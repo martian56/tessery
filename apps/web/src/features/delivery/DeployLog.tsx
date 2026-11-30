@@ -10,7 +10,7 @@ import s from './Delivery.module.css'
 
 interface Line { seq: number; line: string }
 
-const live = (r?: Release) => r?.status === 'queued' || r?.status === 'deploying'
+const live = (r?: Release) => r?.status === 'queued' || r?.status === 'deploying' || r?.status === 'pending'
 
 function duration(r: Release): string {
   if (!r.startedAt) return ''

@@ -237,13 +237,13 @@ impl Repo {
         Ok(self.run(&["write-tree"], &env, None).await?.trim().to_owned())
     }
 
-    /// A commit on top of `parent` that replaces everything under `replace` with `files` (paths are from the root) and
+    /// A commit on top of `parent` that replaces everything under the `replace` folders with `files` (paths are from the root) and
     /// pins it under refs/tessery/settings so it is kept and can be fetched. Used to apply an environment's current
     /// settings to a checkpoint without touching main.
     pub async fn commit_over(
         &self,
         parent: &str,
-        replace: &str,
+        replace: &[&str],
         files: &BTreeMap<String, Vec<u8>>,
         message: &str,
         author: &Author,
@@ -257,7 +257,9 @@ impl Repo {
         let index = tmp.path().join("index");
         let env = [("GIT_WORK_TREE", work.as_os_str()), ("GIT_INDEX_FILE", index.as_os_str())];
         self.run(&["read-tree", parent], &env, None).await?;
-        self.run(&["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", replace], &env, None).await?;
+        for folder in replace {
+            self.run(&["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", folder], &env, None).await?;
+        }
         for (path, content) in files {
             let blob = self.run(&["hash-object", "-w", "--stdin"], &env, Some(content)).await?;
             let info = format!("100644,{},{path}", blob.trim());
@@ -854,7 +856,7 @@ mod tests {
         let c = repo
             .commit_over(
                 &c1,
-                "deploy/dev/",
+                &["deploy/dev/"],
                 &files(&[
                     (
                         "deploy/dev/plan.json",

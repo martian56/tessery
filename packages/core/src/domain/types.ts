@@ -238,6 +238,7 @@ export interface Page {
 export type DeployTarget =
   | { kind: 'git' }
   | { kind: 'docker'; host?: string; server?: string; domain?: string; hosts?: Record<string, string> }
+  | { kind: 'cloud' }
   | { kind: 'kubernetes'; namespace?: string; registry?: string; domain?: string; ingressClass?: string; certIssuer?: string; publicPort?: number }
 
 export interface Environment {

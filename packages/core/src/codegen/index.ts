@@ -2,6 +2,7 @@ import type { ProjectDoc } from '../domain/types'
 import { serviceFiles } from './backend'
 import { migrationFiles, planMigrations, setMigrations, type MigrationState } from './migrations'
 import { alertRules, ciWorkflow, otelConfig, readme, terraform, vpsFiles } from './infra'
+import { usesTerraform } from './terraform'
 import { deployFiles } from './deploy'
 import { webAppFiles } from './webapp'
 
@@ -25,6 +26,6 @@ export function generateAll(doc: ProjectDoc, previous?: MigrationState): Record<
   doc.nodes.filter((n) => n.techId === 'web-app').forEach((app) => Object.assign(f, webAppFiles(doc, app)))
   Object.assign(f, deployFiles(doc))
   if (doc.environments.some((e) => (e.target?.kind ?? 'git') === 'git')) f['.github/workflows/build.yml'] = ciWorkflow(doc)
-  doc.environments.filter((e) => (e.target?.kind ?? 'git') === 'git').forEach((e) => Object.assign(f, terraform(doc, e), vpsFiles(doc, e)))
+  doc.environments.filter(usesTerraform).forEach((e) => Object.assign(f, terraform(doc, e), vpsFiles(doc, e)))
   return f
 }

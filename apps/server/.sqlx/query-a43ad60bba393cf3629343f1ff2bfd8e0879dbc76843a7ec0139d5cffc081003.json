@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT plans FROM release_plans WHERE release_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plans",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "release_plans",
+            "name": "plans"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a43ad60bba393cf3629343f1ff2bfd8e0879dbc76843a7ec0139d5cffc081003"
+}

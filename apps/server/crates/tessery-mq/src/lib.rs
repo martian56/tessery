@@ -32,6 +32,9 @@ pub enum Job {
     Deploy {
         release_id: Uuid,
     },
+    Plan {
+        release_id: Uuid,
+    },
     ProvisionServer {
         server_id: Uuid,
     },
@@ -62,6 +65,8 @@ pub enum Job {
         #[serde(default)]
         org_id: Option<Uuid>,
         destroy: bool,
+        #[serde(default)]
+        commit: Option<String>,
     },
 }
 
@@ -72,6 +77,7 @@ impl Job {
             Job::SweepExpiredGrants => "sweep expired grants".into(),
             Job::PushRemote { project_id } => format!("push remote for {project_id}"),
             Job::Deploy { release_id } => format!("deploy release {release_id}"),
+            Job::Plan { release_id } => format!("plan release {release_id}"),
             Job::ProvisionServer { server_id } => format!("create server {server_id}"),
             Job::Backup { backup_id } => format!("backup {backup_id}"),
             Job::Notify { project_id, event, .. } => format!("notify {event} for {project_id}"),

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { envColor } from '@/lib/envColor'
-import { ArrowRight, Check, ChevronDown, CircleX, Clock, ExternalLink, GitCommitHorizontal, KeyRound, LoaderCircle, Plus, RotateCw, ScrollText, Square, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, CircleX, Clock, Trash2, ExternalLink, GitCommitHorizontal, KeyRound, LoaderCircle, Plus, RotateCw, ScrollText, Square, X } from 'lucide-react'
 import clsx from 'clsx'
-import { useCheckpointsQuery, useCreateReleaseMutation, useDecideReleaseMutation, useLazyReleasePreviewQuery, usePipelineQuery, useReleasesQuery, useStopEnvMutation } from '@/api/endpoints/delivery'
+import { useCheckpointsQuery, useCreateReleaseMutation, useDecideReleaseMutation, useLazyReleasePreviewQuery, usePipelineQuery, useReleasesQuery, useStopEnvMutation, useDestroyEnvMutation } from '@/api/endpoints/delivery'
 import { useMeQuery } from '@/api/endpoints/identity'
 import { errorMessage, type Checkpoint, type Endpoint, type Release, type Stage } from '@/api/types'
 import { usePermissions } from '@/app/usePermissions'
@@ -17,7 +17,7 @@ import { MigrationList } from './MigrationList'
 import s from './Delivery.module.css'
 
 const ago = (iso: string) => timeAgo(new Date(iso).getTime())
-const TARGET: Record<string, string> = { docker: 'Docker', kubernetes: 'Kubernetes', git: 'git only' }
+const TARGET: Record<string, string> = { docker: 'Docker', kubernetes: 'Kubernetes', cloud: 'Cloud', git: 'git only' }
 
 export function PipelineBoard() {
   const pid = useAppSelector((st) => st.project.doc!.id)
@@ -76,6 +76,7 @@ function StageCard({ pid, stage, first, previous, checkpoints, latest, onLog }: 
   const [preview] = useLazyReleasePreviewQuery()
   const [decide, { isLoading: deciding }] = useDecideReleaseMutation()
   const [stopEnv, { isLoading: stopping }] = useStopEnvMutation()
+  const [destroyEnv, { isLoading: destroying }] = useDestroyEnvMutation()
   const canRun = perms.can('deployment:run')
   const canApprove = perms.can('deployment:approve')
   const doc = useAppSelector((st) => st.project.doc!)
@@ -126,6 +127,12 @@ function StageCard({ pid, stage, first, previous, checkpoints, latest, onLog }: 
     const r = await stopEnv({ pid, env: stage.key })
     toast('error' in r ? errorMessage(r.error) : `${stage.name} is stopping`, 'error' in r ? 'err' : 'ok')
   }
+  const destroy = async () => {
+    const ok = await dialogs.confirm({ title: `Destroy ${stage.name}?`, body: `Terraform deletes everything ${stage.name} created at your cloud providers, including databases and their data. This can't be undone. Releasing a checkpoint creates it all again, empty.`, ok: 'Destroy', danger: true })
+    if (!ok) return
+    const r = await destroyEnv({ pid, env: stage.key })
+    toast('error' in r ? errorMessage(r.error) : `${stage.name} is being destroyed`, 'error' in r ? 'err' : 'ok')
+  }
   const redeploy = async () => {
     if (!stage.head) return
     const r = await release({ pid, env: stage.key, checkpointId: stage.head.id, note: 'redeploy', redeploy: true })
@@ -158,7 +165,8 @@ function StageCard({ pid, stage, first, previous, checkpoints, latest, onLog }: 
         <div className={s.links} onClick={(e) => e.stopPropagation()}>
           {endpoints.map((e) => <a key={e.url} className={s.endpoint} href={e.url} target="_blank" rel="noreferrer">{e.name} <ExternalLink size={11} /></a>)}
           {head && stage.target !== 'git' && !active && !pending && canRun && <Tooltip content="Deploy the same checkpoint again, for example after changing a secret"><span><Button size="xs" variant="ghost" icon={<RotateCw />} disabled={releasing} onClick={redeploy}>Redeploy</Button></span></Tooltip>}
-          {head && stage.target !== 'git' && !active && canRun && <Button size="xs" variant="ghost" icon={<Square />} disabled={stopping} onClick={stop}>Stop</Button>}
+          {head && stage.target !== 'git' && stage.target !== 'cloud' && !active && canRun && <Button size="xs" variant="ghost" icon={<Square />} disabled={stopping} onClick={stop}>Stop</Button>}
+          {head && stage.target === 'cloud' && !active && canRun && <Button size="xs" variant="ghost" icon={<Trash2 />} disabled={destroying} onClick={destroy}>Destroy</Button>}
         </div>
       )}
 
@@ -181,6 +189,7 @@ function StageCard({ pid, stage, first, previous, checkpoints, latest, onLog }: 
           <div className={s.meta}>requested by {pending.requester ?? 'unknown'} · {ago(pending.requestedAt)}</div>
           {pending.note && <div className={s.note}>{pending.note}</div>}
           <div className={s.actions}>
+            {stage.target === 'cloud' && <Button size="xs" variant="ghost" icon={<ScrollText />} onClick={() => onLog(pending)}>View plan</Button>}
             {canApprove && (!mine || perms.bypass) && <Button size="xs" variant="primary" icon={<Check />} disabled={deciding} onClick={() => verdict('approve')}>Approve</Button>}
             {canApprove && !mine && <Button size="xs" icon={<X />} disabled={deciding} onClick={() => verdict('reject')}>Reject</Button>}
             {mine && <Button size="xs" variant="ghost" disabled={deciding} onClick={() => verdict('cancel')}>Cancel request</Button>}
