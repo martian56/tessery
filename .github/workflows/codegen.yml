@@ -1,0 +1,101 @@
+name: Generated code
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/core/src/codegen/**
+      - packages/core/src/templates/**
+      - packages/core/scripts/verify-codegen.ts
+      - .github/workflows/codegen.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codegen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: TypeScript, filter: languages/services/ts- }
+          - { name: Go, filter: languages/services/go- }
+          - { name: Python, filter: languages/services/py- }
+          - { name: Rust, filter: languages/services/rust- }
+          - { name: Java Kotlin Scala, filter: languages/services/java- languages/services/kotlin- languages/services/scala- }
+          - { name: C# Ruby PHP Elixir, filter: languages/services/csharp- languages/services/ruby- languages/services/php- languages/services/elixir- }
+          - { name: Swift C++ Zig, filter: languages/services/swift- languages/services/cpp- languages/services/zig- }
+          - { name: Task tracker, filter: templates/tasks/ }
+          - { name: B2B SaaS, filter: templates/saas/ }
+          - { name: Realtime chat, filter: templates/chat/ }
+          - { name: IoT telemetry, filter: templates/iot/ }
+          - { name: AI assistant, filter: templates/ai/ }
+          - { name: Online store, filter: templates/commerce/ }
+    defaults:
+      run:
+        working-directory: packages/core
+    env:
+      JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/core/package-lock.json
+
+      - run: npm ci
+      - run: npm run verify:codegen -- ${{ matrix.filter }}
+        env:
+          LOG_DIR: ${{ runner.temp }}/codegen-logs
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: codegen-logs-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/codegen-logs
+          retention-days: 14
+
+  report:
+    name: Report the nightly failure
+    needs: build
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: codegen-logs-*
+          path: logs
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly build of generated code is failing"
+          {
+            echo "The nightly build of generated code failed on $(date -u +%Y-%m-%d)."
+            echo
+            cat logs/*/failed.md 2>/dev/null || echo "- a build job failed before it could build anything"
+            echo
+            echo "Build logs are attached to the run: $RUN_URL"
+          } > body.md
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md --label "area: core" --label "area: ci"
+          fi
