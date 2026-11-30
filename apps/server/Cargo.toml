@@ -21,7 +21,7 @@ tessery-update = { path = "crates/tessery-update" }
 
 aes-gcm = "0.10"
 anyhow = "1.0.104"
-base64 = "0.22"
+base64 = "0.23"
 ring = "0.17"
 dotenvy = "0.15.7"
 argon2 = "0.6"

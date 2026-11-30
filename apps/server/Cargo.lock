@@ -3279,7 +3279,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "smallvec",
  "thiserror",
  "time",
@@ -3318,7 +3318,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sqlx-core",
  "sqlx-mysql",
  "sqlx-postgres",
@@ -3610,7 +3610,7 @@ dependencies = [
  "argon2",
  "axum",
  "axum-extra",
- "base64 0.22.1",
+ "base64 0.23.1",
  "data-encoding",
  "dotenvy",
  "hex",
@@ -3651,7 +3651,7 @@ name = "tessery-cloud"
 version = "0.4.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "hex",
  "reqwest",
@@ -3669,7 +3669,7 @@ name = "tessery-core"
 version = "0.4.0"
 dependencies = [
  "aes-gcm",
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "serde",
  "serde_json",
@@ -3709,7 +3709,7 @@ dependencies = [
 name = "tessery-git"
 version = "0.4.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "tempfile",
  "thiserror",
  "tokio",
@@ -3760,7 +3760,7 @@ name = "tessery-worker"
 version = "0.4.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dotenvy",
  "rand 0.10.4",
  "redis",
