@@ -438,6 +438,30 @@ pub async fn fail_interrupted(ex: impl PgExecutor<'_>) -> DbResult<Vec<Uuid>> {
     .await?)
 }
 
+/// The Terraform plans a release made before approval, as a tar of `plans/<provider>.tfplan`.
+pub async fn save_plans(ex: impl PgExecutor<'_>, release: Uuid, plans: &[u8]) -> DbResult<()> {
+    sqlx::query!(
+        "INSERT INTO release_plans (release_id, plans) VALUES ($1, $2)
+         ON CONFLICT (release_id) DO UPDATE SET plans = EXCLUDED.plans, created_at = now()",
+        release,
+        plans
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+pub async fn plans(ex: impl PgExecutor<'_>, release: Uuid) -> DbResult<Option<Vec<u8>>> {
+    Ok(sqlx::query_scalar!("SELECT plans FROM release_plans WHERE release_id = $1", release).fetch_optional(ex).await?)
+}
+
+/// Waits until no other Terraform run holds this environment, then holds it until the transaction ends.
+pub async fn lock_terraform(tx: &mut Transaction<'_, Postgres>, project_id: Uuid, env_key: &str) -> DbResult<()> {
+    let key = format!("terraform:{project_id}:{env_key}");
+    sqlx::query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key).execute(&mut **tx).await?;
+    Ok(())
+}
+
 pub async fn append_logs(ex: impl PgExecutor<'_>, release: Uuid, lines: &[String]) -> DbResult<()> {
     if lines.is_empty() {
         return Ok(());

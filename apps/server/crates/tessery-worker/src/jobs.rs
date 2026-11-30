@@ -22,13 +22,14 @@ pub async fn run(ctx: &Ctx, job: Job) -> Result<()> {
         Job::SweepExpiredGrants => sweep_expired_grants(&ctx.db).await,
         Job::PushRemote { project_id } => push_remote(ctx, project_id).await,
         Job::Deploy { release_id } => crate::deploy::deploy(ctx, release_id).await,
+        Job::Plan { release_id } => crate::cloud::plan(ctx, release_id).await,
         Job::ProvisionServer { server_id } => crate::provision::provision(ctx, server_id).await,
         Job::Backup { backup_id } => crate::backups::backup(ctx, backup_id).await,
         Job::RestoreBackup { backup_id } => crate::backups::restore(ctx, backup_id).await,
         Job::Notify { project_id, env, event, title, detail, release_id } => {
             crate::notify::send(ctx, project_id, &env, release_id, &event, &title, &detail).await
         }
-        Job::Teardown { project_id, env, plan, kubeconfig, mut connection, server, org_id, destroy } => {
+        Job::Teardown { project_id, env, plan, kubeconfig, mut connection, server, org_id, destroy, commit } => {
             if let Some(k) = kubeconfig {
                 connection.push(("KUBECONFIG".into(), k));
             }
@@ -42,6 +43,7 @@ pub async fn run(ctx: &Ctx, job: Job) -> Result<()> {
                     saved: server.as_ref(),
                     org: org_id,
                     destroy,
+                    commit: commit.as_deref(),
                 },
             )
             .await;

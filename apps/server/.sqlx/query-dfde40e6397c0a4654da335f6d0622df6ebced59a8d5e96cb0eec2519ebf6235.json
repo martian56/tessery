@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO release_plans (release_id, plans) VALUES ($1, $2)\n         ON CONFLICT (release_id) DO UPDATE SET plans = EXCLUDED.plans, created_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dfde40e6397c0a4654da335f6d0622df6ebced59a8d5e96cb0eec2519ebf6235"
+}

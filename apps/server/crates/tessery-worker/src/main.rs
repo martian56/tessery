@@ -1,4 +1,5 @@
 mod backups;
+mod cloud;
 mod deploy;
 mod dns;
 mod github;

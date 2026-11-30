@@ -103,7 +103,7 @@ impl Log {
         self.line(format!("::step::{s}"));
     }
 
-    async fn close(self) {
+    pub(crate) async fn close(self) {
         drop(self.tx);
         let _ = self.writer.await;
     }
@@ -145,7 +145,7 @@ pub async fn deploy(ctx: &Ctx, release_id: Uuid) -> Result<()> {
     if tokio::time::timeout(std::time::Duration::from_secs(10), started).await.is_err() {
         tracing::warn!(%release_id, "release started notifications took longer than 10 seconds; deploying anyway");
     }
-    let outcome = match tokio::time::timeout(DEPLOY_TIMEOUT, run(ctx, &release, &log)).await {
+    let outcome = match tokio::time::timeout(DEPLOY_TIMEOUT, run(ctx, &release, &log, Action::Deploy)).await {
         Ok(r) => r,
         Err(_) => {
             let _ = docker(&ctx.runner, &["rm", "-f", &format!("tessery-deploy-{}", release.id)]).await;
@@ -238,7 +238,13 @@ pub async fn deploy(ctx: &Ctx, release_id: Uuid) -> Result<()> {
     Ok(())
 }
 
-async fn run(ctx: &Ctx, r: &Release, log: &Log) -> Result<Vec<Value>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    Deploy,
+    Plan,
+}
+
+pub(crate) async fn run(ctx: &Ctx, r: &Release, log: &Log, action: Action) -> Result<Vec<Value>> {
     let cfg = &ctx.runner;
     let repo = ctx.repos.open(r.project_id).await.context("opening the project repository")?;
     let plan_raw = repo.read_file(&r.commit_sha, &format!("deploy/{}/plan.json", r.env_key)).await.map_err(|_| {
@@ -279,46 +285,71 @@ async fn run(ctx: &Ctx, r: &Release, log: &Log) -> Result<Vec<Value>> {
             log.line(format!("DNS: {e:#}"));
         }
     }
+    let cloud = kind == "cloud";
+    if action == Action::Plan && !cloud {
+        return Ok(Vec::new());
+    }
+    let extra = if cloud {
+        let plan_value: Value = serde_json::from_slice(&plan_raw).unwrap_or_default();
+        crate::cloud::files(ctx, r.project_id, &r.env_key, &plan_value).await?
+    } else {
+        Vec::new()
+    };
     ensure_runner_image(cfg, log).await?;
+    let lock = if cloud { Some(crate::cloud::lock(ctx, r.project_id, &r.env_key, log).await?) } else { None };
 
-    let name = format!("tessery-deploy-{}", r.id);
+    let name = format!("tessery-{}-{}", if action == Action::Plan { "plan" } else { "deploy" }, r.id);
     let tag = &r.commit_sha[..12.min(r.commit_sha.len())];
     let _ = docker(cfg, &["rm", "-f", &name]).await;
     let volume = format!("{}:/var/run/docker.sock", cfg.socket);
-    docker(
-        cfg,
-        &[
-            "create",
-            "--name",
-            &name,
-            "--label",
-            "tessery.release",
-            "-v",
-            &volume,
-            "-e",
-            &format!("TESSERY_ENV={}", r.env_key),
-            "-e",
-            &format!("TESSERY_TAG={tag}"),
-            "-e",
-            &format!("TESSERY_RELEASE={}", r.id),
-            "-e",
-            &host_env,
-            &cfg.image(),
-            "sh",
-            "/work/.tessery/run.sh",
-        ],
-    )
-    .await
-    .context("creating the runner container")?;
+    let mut args: Vec<String> = vec![
+        "create".into(),
+        "--name".into(),
+        name.clone(),
+        "--label".into(),
+        "tessery.release".into(),
+        "-v".into(),
+        volume,
+        "-e".into(),
+        format!("TESSERY_ENV={}", r.env_key),
+        "-e".into(),
+        format!("TESSERY_TAG={tag}"),
+        "-e".into(),
+        format!("TESSERY_RELEASE={}", r.id),
+        "-e".into(),
+        host_env,
+        "-e".into(),
+        format!("TESSERY_ACTION={}", if action == Action::Plan { "plan" } else { "deploy" }),
+    ];
+    if cloud {
+        args.extend(crate::cloud::runner_args(r.project_id));
+    }
+    args.extend([cfg.image(), "sh".into(), "/work/.tessery/run.sh".into()]);
+    docker(cfg, &args.iter().map(String::as_str).collect::<Vec<_>>()).await.context("creating the runner container")?;
     let result = async {
         log.step("Copying checkpoint files");
         let files = repo.archive(&r.commit_sha).await?;
-        copy_in(cfg, &name, &files).await?;
-        copy_in(cfg, &name, &private_files(&values, kind)?).await?;
-        stream(cfg, &name, log).await
+        copy_in(cfg, &name, "/work", &files).await?;
+        copy_in(cfg, &name, "/work", &private_files(&values, kind, &extra)?).await?;
+        if cloud
+            && action == Action::Deploy
+            && let Some(plans) = db::plans(&ctx.db, r.id).await?
+        {
+            copy_in(cfg, &name, "/work/.tessery", &plans).await?;
+        }
+        let out = stream(cfg, &name, log).await?;
+        match action {
+            Action::Plan => db::save_plans(&ctx.db, r.id, &copy_out(cfg, &name, "/work/.tessery/plans").await?).await?,
+            Action::Deploy if cloud => {
+                crate::cloud::save_outputs(ctx, r.project_id, &r.env_key, &out.outputs, log).await?
+            }
+            Action::Deploy => {}
+        }
+        Ok(out.endpoints)
     }
     .await;
     let _ = docker(cfg, &["rm", "-f", &name]).await;
+    drop(lock);
     result
 }
 
@@ -339,7 +370,7 @@ async fn rollback(ctx: &Ctx, failed: &Release, log: &Log) -> Option<String> {
     target.checkpoint_id = previous.id;
     target.checkpoint_seq = previous.seq;
     target.commit_sha = previous.commit_sha;
-    Some(match run(ctx, &target, log).await {
+    Some(match run(ctx, &target, log, Action::Deploy).await {
         Ok(_) => format!("rolled back to checkpoint {}", previous.seq),
         Err(e) => {
             log.line(format!("::error::{e:#}"));
@@ -356,10 +387,11 @@ pub struct TeardownRequest<'a> {
     pub saved: Option<&'a tessery_mq::ServerConnection>,
     pub org: Option<Uuid>,
     pub destroy: bool,
+    pub commit: Option<&'a str>,
 }
 
 pub async fn teardown(ctx: &Ctx, req: TeardownRequest<'_>) -> Result<()> {
-    let TeardownRequest { project, env, plan, connection, saved, org, destroy } = req;
+    let TeardownRequest { project, env, plan, connection, saved, org, destroy, commit } = req;
     let kind = plan.pointer("/target/kind").and_then(Value::as_str).unwrap_or("git");
     if kind == "git" {
         return Ok(());
@@ -394,47 +426,61 @@ pub async fn teardown(ctx: &Ctx, req: TeardownRequest<'_>) -> Result<()> {
         }
         None => "TESSERY_DOCKER_HOST=".into(),
     };
+    let cloud = kind == "cloud";
+    if cloud && !destroy {
+        log.close().await;
+        return Ok(());
+    }
+    let extra = if cloud { crate::cloud::files(ctx, project, env, plan).await? } else { Vec::new() };
     ensure_runner_image(cfg, &log).await?;
+    let lock = if cloud { Some(crate::cloud::lock(ctx, project, env, &log).await?) } else { None };
     let name = format!("tessery-teardown-{project}-{env}");
     let _ = docker(cfg, &["rm", "-f", &name]).await;
     let volume = format!("{}:/var/run/docker.sock", cfg.socket);
     let action = if destroy { "TESSERY_ACTION=destroy" } else { "TESSERY_ACTION=stop" };
-    docker(
-        cfg,
-        &[
-            "create",
-            "--name",
-            &name,
-            "-v",
-            &volume,
-            "-e",
-            action,
-            "-e",
-            &format!("TESSERY_ENV={env}"),
-            "-e",
-            "TESSERY_TAG=none",
-            "-e",
-            &host_env,
-            &cfg.image(),
-            "sh",
-            "/work/.tessery/run.sh",
-        ],
-    )
-    .await?;
+    let mut args: Vec<String> = vec![
+        "create".into(),
+        "--name".into(),
+        name.clone(),
+        "-v".into(),
+        volume,
+        "-e".into(),
+        action.into(),
+        "-e".into(),
+        format!("TESSERY_ENV={env}"),
+        "-e".into(),
+        "TESSERY_TAG=none".into(),
+        "-e".into(),
+        host_env,
+    ];
+    if cloud {
+        args.extend(crate::cloud::runner_args(project));
+    }
+    args.extend([cfg.image(), "sh".into(), "/work/.tessery/run.sh".into()]);
+    docker(cfg, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
     let result = async {
-        let mut b = tar::Builder::new(Vec::new());
-        let body = serde_json::to_vec(plan)?;
-        let mut h = tar::Header::new_gnu();
-        h.set_size(body.len() as u64);
-        h.set_mode(0o644);
-        h.set_cksum();
-        b.append_data(&mut h, format!("deploy/{env}/plan.json"), body.as_slice())?;
-        copy_in(cfg, &name, &b.into_inner()?).await?;
-        copy_in(cfg, &name, &private_files(&values, kind)?).await?;
+        match commit.filter(|_| cloud) {
+            Some(commit) => {
+                let repo = ctx.repos.open(project).await.context("opening the project repository")?;
+                copy_in(cfg, &name, "/work", &repo.archive(commit).await?).await?;
+            }
+            None => {
+                let mut b = tar::Builder::new(Vec::new());
+                let body = serde_json::to_vec(plan)?;
+                let mut h = tar::Header::new_gnu();
+                h.set_size(body.len() as u64);
+                h.set_mode(0o644);
+                h.set_cksum();
+                b.append_data(&mut h, format!("deploy/{env}/plan.json"), body.as_slice())?;
+                copy_in(cfg, &name, "/work", &b.into_inner()?).await?;
+            }
+        }
+        copy_in(cfg, &name, "/work", &private_files(&values, kind, &extra)?).await?;
         stream(cfg, &name, &log).await
     }
     .await;
     let _ = docker(cfg, &["rm", "-f", &name]).await;
+    drop(lock);
     log.close().await;
     result.map(drop)
 }
@@ -521,7 +567,7 @@ fn password() -> String {
     bytes.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect()
 }
 
-fn private_files(values: &[(String, String)], kind: &str) -> Result<Vec<u8>> {
+fn private_files(values: &[(String, String)], kind: &str, extra: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
     let mut raw = String::new();
     let mut quoted = String::new();
     let mut files = Vec::new();
@@ -556,6 +602,9 @@ fn private_files(values: &[(String, String)], kind: &str) -> Result<Vec<u8>> {
     for (path, body) in &files {
         add(path, body.as_bytes(), 0o600)?;
     }
+    for (path, body) in extra {
+        add(path, body, 0o600)?;
+    }
     Ok(b.into_inner()?)
 }
 
@@ -584,9 +633,9 @@ pub(crate) async fn ensure_runner_image(cfg: &RunnerConfig, log: &Log) -> Result
     Ok(())
 }
 
-async fn copy_in(cfg: &RunnerConfig, container: &str, tar: &[u8]) -> Result<()> {
+async fn copy_in(cfg: &RunnerConfig, container: &str, dest: &str, tar: &[u8]) -> Result<()> {
     let mut child = Command::new(&cfg.docker)
-        .args(["cp", "-", &format!("{container}:/work")])
+        .args(["cp", "-", &format!("{container}:{dest}")])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -602,7 +651,25 @@ async fn copy_in(cfg: &RunnerConfig, container: &str, tar: &[u8]) -> Result<()> 
     Ok(())
 }
 
-async fn stream(cfg: &RunnerConfig, container: &str, log: &Log) -> Result<Vec<Value>> {
+async fn copy_out(cfg: &RunnerConfig, container: &str, path: &str) -> Result<Vec<u8>> {
+    let out = Command::new(&cfg.docker)
+        .args(["cp", &format!("{container}:{path}"), "-"])
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .context("running docker; is Docker installed and running?")?;
+    if !out.status.success() {
+        bail!("copying {path} out of the runner failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(out.stdout)
+}
+
+pub(crate) struct Streamed {
+    pub endpoints: Vec<Value>,
+    pub outputs: Vec<Value>,
+}
+
+async fn stream(cfg: &RunnerConfig, container: &str, log: &Log) -> Result<Streamed> {
     let child = Command::new(&cfg.docker)
         .args(["start", "-a", container])
         .stdout(Stdio::piped())
@@ -610,6 +677,7 @@ async fn stream(cfg: &RunnerConfig, container: &str, log: &Log) -> Result<Vec<Va
         .kill_on_drop(true)
         .spawn()?;
     let endpoints = std::sync::Mutex::new(Vec::new());
+    let outputs = std::sync::Mutex::new(Vec::new());
     let reason = std::sync::Mutex::new(None::<String>);
     let status = pump_with(child, log, |line| {
         if let Some(e) = line.strip_prefix("::error::") {
@@ -618,6 +686,12 @@ async fn stream(cfg: &RunnerConfig, container: &str, log: &Log) -> Result<Vec<Va
         if let Some(e) = line.strip_prefix("::endpoint::") {
             if let Ok(v) = serde_json::from_str::<Value>(e) {
                 endpoints.lock().expect("not poisoned").push(v);
+            }
+            return false;
+        }
+        if let Some(o) = line.strip_prefix("::output::") {
+            if let Ok(v) = serde_json::from_str::<Value>(o) {
+                outputs.lock().expect("not poisoned").push(v);
             }
             return false;
         }
@@ -630,7 +704,10 @@ async fn stream(cfg: &RunnerConfig, container: &str, log: &Log) -> Result<Vec<Va
         }
         bail!("the runner exited with {}", status.code().map_or("a signal".into(), |c| format!("code {c}")));
     }
-    Ok(endpoints.into_inner().expect("not poisoned"))
+    Ok(Streamed {
+        endpoints: endpoints.into_inner().expect("not poisoned"),
+        outputs: outputs.into_inner().expect("not poisoned"),
+    })
 }
 
 async fn pump(child: tokio::process::Child, log: &Log) -> Result<std::process::ExitStatus> {
