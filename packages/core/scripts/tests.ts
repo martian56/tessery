@@ -134,6 +134,18 @@ const onProvider = (pid: string) => {
   return { doc, env: { ...doc.environments[0], target: { kind: 'git' as const }, overrides: {} } }
 }
 
+test('a cloud environment gets Terraform and a plan that lists the folders to run', () => {
+  const { doc } = onProvider('digitalocean')
+  doc.environments[0] = { ...doc.environments[0], target: { kind: 'cloud' }, overrides: {} }
+  const files = generateAll(doc)
+  assert.ok(files['infra/dev/digitalocean/main.tf'])
+  const p = JSON.parse(files['deploy/dev/plan.json'])
+  assert.deepEqual(p.infra, ['infra/dev/digitalocean'])
+  assert.deepEqual([p.builds, p.secrets, p.rollout], [[], [], []])
+  assert.equal(files['deploy/dev/compose.yaml'], undefined)
+  assert.equal(files['.github/workflows/build.yml'], undefined)
+})
+
 test('terraform pins its providers, takes credentials as variables and leaves no placeholders', () => {
   const { doc, env } = onProvider('hetzner')
   const files = terraform(doc, env)

@@ -2,6 +2,8 @@
 
 Every change goes through an issue, a branch and a pull request. Nobody pushes to `main` directly.
 
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Before you start
 
 - Pick an issue assigned to you. If it says "Depends on #n", wait until that issue is closed.

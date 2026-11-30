@@ -132,7 +132,7 @@ Environments
   updateEnv { envId, patch: { name?, approval?, scale?, strategy?, target?, traceRetentionDays?, contractTests?, backups?: { integration, bucket?, every: "hourly" | "daily" | "weekly", keep } } }
       contractTests: "full" (create, change and delete a throwaway record), "read" (no writes; the default for the last
       environment) or "off". A release fails, naming the check, when a service answers differently from its design.
-      target: { kind: "docker", server?, host?, domain?, hosts?: { [node]: hostname } } | { kind: "kubernetes", namespace?, registry?, domain?, ingressClass?, certIssuer?, publicPort? } | { kind: "git" }
+      target: { kind: "docker", server?, host?, domain?, hosts?: { [node]: hostname } } | { kind: "kubernetes", namespace?, registry?, domain?, ingressClass?, certIssuer?, publicPort? } | { kind: "cloud" } | { kind: "git" }
   addEnv { name, provider, region }
   removeEnv { envId }
 

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
@@ -32,6 +33,19 @@ export default defineConfig(({ mode }) => {
       },
     ],
     resolve: { dedupe: ['react', 'react-dom'], alias: { '@tessery/core': fileURLToPath(new URL('../../packages/core/src', import.meta.url)), '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./src/test/setup.ts'],
+      include: ['src/**/*.test.{ts,tsx}'],
+      env: { VITE_API_URL: 'http://localhost/api' },
+      coverage: {
+        provider: 'v8',
+        reportsDirectory: 'coverage',
+        reporter: ['text-summary', 'html'],
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/api/schema.d.ts'],
+      },
+    },
     server: {
       port: 5173,
       proxy: {

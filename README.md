@@ -207,8 +207,11 @@ Tests:
 ```sh
 cd apps/server && cargo test --workspace               # needs the services from docker compose up -d
 cd packages/core && npm test
-cd apps/web && npx tsc --noEmit -p .
+cd apps/web && npm test                                # or npm run test:watch while you work
 ```
+
+`npm run test:coverage` in `apps/web` writes a coverage report to `apps/web/coverage/`. Open `index.html` there to
+see which lines the tests reach.
 
 ### Repository layout
 

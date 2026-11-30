@@ -119,6 +119,7 @@ pub fn api() -> Router<AppState> {
         .route("/releases/{release}/logs", get(delivery::release_logs))
         .route("/projects/{project}/environments/{env}/status", get(runtime::status))
         .route("/projects/{project}/environments/{env}/stop", post(delivery::stop_env))
+        .route("/projects/{project}/environments/{env}/destroy", post(delivery::destroy_env))
         .route("/projects/{project}/environments/{env}/logs", get(runtime::logs))
         .route("/projects/{project}/environments/{env}/backups", get(backups::list).post(backups::create))
         .route("/backups/{backup}/restore", post(backups::restore))

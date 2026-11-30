@@ -139,6 +139,22 @@ To restore, on the same machine or a new one where `install.sh` has run:
 sudo /opt/tessery/restore.sh /opt/tessery/backups/tessery-<date>.tar.gz
 ```
 
+## Cloud environments
+
+An environment whose target is **Cloud** has Tessery run Terraform for everything the design places on AWS, Google
+Cloud, Azure, Hetzner or DigitalOcean:
+
+- It uses the accounts connected under **Organization → Integrations**. For DigitalOcean buckets, also add the Spaces
+  keys to the DigitalOcean integration.
+- Terraform variables without a default, such as `ssh_public_key` or `domain`, come from the environment secret with
+  the same name in capitals: `SSH_PUBLIC_KEY`, `DOMAIN`.
+- A release that needs approval runs `terraform plan` first. **View plan** on the pipeline shows it, and approving
+  applies exactly that plan.
+- Outputs such as database connection strings are saved as secrets of the environment.
+- The state is kept in Tessery's object storage, under `terraform/` in the `tessery` bucket, and only one Terraform
+  run per environment happens at a time.
+- **Destroy** on the pipeline runs `terraform destroy` and removes everything the environment created, data included.
+
 ## Troubleshooting
 
 | Symptom | Check |

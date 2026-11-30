@@ -258,6 +258,15 @@ async fn needs_runner(state: &AppState, project: Uuid, commit: &str, env: &str) 
         .unwrap_or(false)
 }
 
+async fn runs_terraform(state: &AppState, project: Uuid, commit: &str, env: &str) -> bool {
+    let Ok(repo) = state.repos.open(project).await else { return false };
+    let Ok(raw) = repo.read_file(commit, &format!("deploy/{env}/plan.json")).await else { return false };
+    serde_json::from_slice::<Value>(&raw)
+        .ok()
+        .and_then(|p| p.pointer("/target/kind").and_then(Value::as_str).map(|k| k == "cloud"))
+        .unwrap_or(false)
+}
+
 async fn notify(state: &AppState, project: Uuid, env: &str, release: Uuid, event: &str, title: String, detail: String) {
     let job = Job::Notify {
         project_id: project,
@@ -314,6 +323,7 @@ pub(crate) async fn teardown_job(state: &AppState, project: Uuid, env: &str, des
         server,
         org_id,
         destroy,
+        commit: Some(checkpoint.commit_sha),
     }))
 }
 
@@ -329,12 +339,48 @@ pub async fn stop_env(
     let job = teardown_job(&state, project, &env, false)
         .await?
         .ok_or_else(|| ApiError::Conflict(format!("nothing that Tessery deployed is running in {env}")))?;
+    if matches!(&job, Job::Teardown { plan, .. } if plan.pointer("/target/kind").and_then(Value::as_str) == Some("cloud"))
+    {
+        return Err(ApiError::Conflict(format!(
+            "{env} runs at cloud providers and can't be stopped; destroy it instead"
+        )));
+    }
     state.mq.publish(job).await.map_err(|e| ApiError::Internal(anyhow::anyhow!(e)))?;
     db::clear_head(&state.db, project, &env).await?;
     audit::record(
         &state.db,
         &p,
         Entry::new(Some(project_target.org().0), "env.stop", "project", project)
+            .decision(d)
+            .details(json!({ "env": env })),
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(OK)))
+}
+
+/// Deletes everything an environment created: containers and volumes, a Kubernetes namespace, or for a cloud target
+/// every resource Terraform made. The data is gone; the next release starts from nothing.
+#[utoipa::path(post, path = "/api/projects/{project}/environments/{env}/destroy", tag = "delivery", params(("project" = Uuid, Path), ("env" = String, Path)), responses((status = 202, body = Ok)))]
+pub async fn destroy_env(
+    State(state): State<AppState>,
+    p: Principal,
+    Path((project, env)): Path<(Uuid, String)>,
+) -> ApiResult<(StatusCode, Json<Ok>)> {
+    let project_target = rbac::project_target(&state, project).await?;
+    let d = rbac::require(&state, &p, &env_target(&project_target, &env), P::DeploymentRun).await?;
+    let releases = db::list_releases(&state.db, project, 50).await?;
+    if releases.iter().any(|r| r.env_key == env && matches!(r.status, ReleaseStatus::Queued | ReleaseStatus::Deploying))
+    {
+        return Err(ApiError::Conflict(format!("a release to {env} is running; wait for it to finish")));
+    }
+    let job = teardown_job(&state, project, &env, true)
+        .await?
+        .ok_or_else(|| ApiError::Conflict(format!("Tessery hasn't created anything in {env}")))?;
+    state.mq.publish(job).await.map_err(|e| ApiError::Internal(anyhow::anyhow!(e)))?;
+    audit::record(
+        &state.db,
+        &p,
+        Entry::new(Some(project_target.org().0), "env.destroy", "project", project)
             .decision(d)
             .details(json!({ "env": env })),
     )
@@ -661,7 +707,7 @@ pub async fn release_preview(
 
 /// Where an environment runs, its domains, scale and secrets are settings, not code, so a release applies the ones the
 /// environment has now. When they differ from the checkpoint's copy, the release deploys a commit on top of the
-/// checkpoint whose deploy/<env> files and design are regenerated with the current settings; otherwise None.
+/// checkpoint whose deploy/<env> and infra/<env> files and design are regenerated with the current settings; otherwise None.
 async fn with_current_settings(
     state: &AppState,
     p: &Principal,
@@ -683,10 +729,10 @@ async fn with_current_settings(
     }
     let previous = previous_migrations(state, project).await?;
     let generated = state.engine.generate(&doc, previous.as_ref()).await.map_err(engine_err)?;
-    let prefix = format!("deploy/{env}/");
+    let folders = [format!("deploy/{env}/"), format!("infra/{env}/")];
     let mut files: BTreeMap<String, Vec<u8>> = generated
         .into_iter()
-        .filter(|(path, _)| path.starts_with(&prefix))
+        .filter(|(path, _)| folders.iter().any(|f| path.starts_with(f)))
         .map(|(path, content)| (path, content.into_bytes()))
         .collect();
     let mut design = serde_json::to_vec_pretty(&doc).map_err(|e| ApiError::Internal(e.into()))?;
@@ -694,7 +740,8 @@ async fn with_current_settings(
     files.insert(DESIGN_FILE.to_owned(), design);
     let author = tessery_git::Author { name: p.user.name.clone(), email: p.user.email.clone() };
     let message = format!("Apply the current {env} settings to checkpoint {}", checkpoint.seq);
-    Ok(Some(repo.commit_over(&checkpoint.commit_sha, &prefix, &files, &message, &author).await.map_err(git_err)?))
+    let replace = folders.iter().map(String::as_str).collect::<Vec<_>>();
+    Ok(Some(repo.commit_over(&checkpoint.commit_sha, &replace, &files, &message, &author).await.map_err(git_err)?))
 }
 
 /// Releases a checkpoint into an environment. Goes live at once unless the environment requires
@@ -826,6 +873,13 @@ pub async fn create_release(
         }
         ReleaseStatus::Queued => enqueue_deploy(&state, id).await?,
         ReleaseStatus::Pending => {
+            if runs_terraform(&state, project, commit, &stage.key).await {
+                state
+                    .mq
+                    .publish(Job::Plan { release_id: id })
+                    .await
+                    .map_err(|e| ApiError::Internal(anyhow::anyhow!(e)))?;
+            }
             let detail = format!(
                 "{} asked{}",
                 p.user.name,
@@ -890,6 +944,14 @@ async fn decide(
     let current = db::get_release(&mut *tx, release).await?;
     if current.status != ReleaseStatus::Pending {
         return Err(ApiError::Conflict("this release was already decided".into()));
+    }
+    if matches!(verdict, Verdict::Approve)
+        && runs_terraform(&state, r.project_id, &r.commit_sha, &r.env_key).await
+        && !db::has_plans(&mut *tx, release).await?
+    {
+        return Err(ApiError::Conflict(
+            "the Terraform plan for this release isn't ready; wait for it, or if it failed, fix the cause and request the release again".into(),
+        ));
     }
     let runner =
         matches!(verdict, Verdict::Approve) && needs_runner(&state, r.project_id, &r.commit_sha, &r.env_key).await;
