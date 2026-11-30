@@ -89,7 +89,16 @@ function buildable(doc: ProjectDoc, files: Record<string, string>, root: string,
   })
 }
 
+// Node ids come from the clock and Math.random, and they end up in the generated code. Pinning both makes every run
+// generate the same files, so unchanged images come straight from the build cache.
+function deterministic() {
+  let seed = 42
+  Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  Date.now = () => Date.UTC(2026, 0, 1)
+}
+
 async function main() {
+  deterministic()
   const filter = process.argv.slice(2)
   const out = join(tmpdir(), 'tessery-codegen-check')
   const logs = process.env.LOG_DIR
