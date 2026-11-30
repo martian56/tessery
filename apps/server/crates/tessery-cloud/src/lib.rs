@@ -42,8 +42,26 @@ pub const PROVIDERS: &[ProviderSpec] = &[
     ProviderSpec {
         id: "digitalocean",
         name: "DigitalOcean",
-        help: "In the DigitalOcean control panel, open API, Tokens, and generate a token with read and write scope.",
-        fields: &[field("token", "API token", true, "dop_v1_...")],
+        help: "In the DigitalOcean control panel, open API, Tokens, and generate a token with read and write scope. Spaces keys, under Spaces Object Storage, Access Keys, are only needed for buckets.",
+        fields: &[
+            field("token", "API token", true, "dop_v1_..."),
+            FieldSpec {
+                key: "spacesAccessId",
+                label: "Spaces access key",
+                secret: false,
+                multiline: false,
+                optional: true,
+                placeholder: "DO00...",
+            },
+            FieldSpec {
+                key: "spacesSecretKey",
+                label: "Spaces secret key",
+                secret: true,
+                multiline: false,
+                optional: true,
+                placeholder: "",
+            },
+        ],
     },
     ProviderSpec {
         id: "aws",

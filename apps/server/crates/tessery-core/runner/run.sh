@@ -219,9 +219,46 @@ EOF
   fi
 }
 
+# A plan saved before approval is applied as it is, so what gets created is what the approver saw.
+cloud() {
+  . /work/.tessery/terraform.env
+  export TF_IN_AUTOMATION=1 TF_INPUT=0 TF_PLUGIN_CACHE_DIR=/terraform/plugins
+  mkdir -p "$TF_PLUGIN_CACHE_DIR" /work/.tessery/plans
+  for dir in $(jq -r '.infra[]?' "$plan"); do
+    pid=$(basename "$dir")
+    saved=/work/.tessery/plans/$pid.tfplan
+    step "Terraform for $pid"
+    flock /terraform/.lock terraform -chdir="$dir" init -no-color -input=false \
+      -backend-config=/work/.tessery/backend.hcl -backend-config="key=terraform/$TESSERY_PROJECT/$TESSERY_ENV/$pid.tfstate"
+    case "$action" in
+      plan)
+        terraform -chdir="$dir" plan -no-color -input=false -out="$saved"
+        ;;
+      deploy)
+        [ -f "$saved" ] || terraform -chdir="$dir" plan -no-color -input=false -out="$saved"
+        step "Applying the plan for $pid"
+        terraform -chdir="$dir" apply -no-color -input=false "$saved"
+        terraform -chdir="$dir" output -json | jq -c 'to_entries[] | {name: .key, value: .value.value}' | while read -r o; do
+          echo "::output::$o"
+        done
+        ;;
+      destroy)
+        terraform -chdir="$dir" destroy -no-color -input=false -auto-approve
+        ;;
+    esac
+  done
+}
+
 action=${TESSERY_ACTION:-deploy}
 if [ "$action" != deploy ]; then
   case "$kind" in
+    cloud)
+      if [ "$action" = stop ]; then
+        echo "A cloud environment isn't stopped. Destroy it to remove what it created."
+      else
+        cloud
+      fi
+      ;;
     docker)
       use_docker_host
       if [ "$action" = destroy ]; then
@@ -384,6 +421,9 @@ case "$kind" in
       kubectl -n "$ns" rollout status "$k/$name" --timeout=300s
     done
     prune_images "$prefix"
+    ;;
+  cloud)
+    cloud
     ;;
   *)
     echo "Nothing to run for a $kind target."
