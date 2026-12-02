@@ -2,7 +2,7 @@ name: tessery
 
 services:
   postgres:
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_USER: tessery
       POSTGRES_PASSWORD: tessery
