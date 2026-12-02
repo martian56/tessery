@@ -110,6 +110,28 @@ docker compose up -d --no-deps server worker
 
 From the app: **Instance admin → Updates → Roll back**. It offers the version the last update came from.
 
+If the app won't start, there is no Updates page, so use the script on the server:
+
+```sh
+sudo /opt/tessery/rollback.sh          # lists the last ten published versions
+sudo /opt/tessery/rollback.sh 0.3.0    # rolls back to 0.3.0
+```
+
+With a version, the script sets `TESSERY_IMAGE_TAG` in `.env`, pulls the `server` and `worker` images, recreates only
+those two containers and waits until `/api/health` answers. It exits with an error if the older version isn't healthy
+either, and it prints how long a successful rollback took. Add `-y` to skip the question before it starts.
+
+Automatic updates would install the newer version again in the next update window, so the script warns about them and
+offers to turn in-app updates off. A rollback done this way doesn't appear in the Updates history, because it doesn't
+go through the app.
+
+An install made before this script existed doesn't have it yet. Download it once:
+
+```sh
+sudo curl -fsSL https://raw.githubusercontent.com/martian56/tessery/main/deploy/rollback.sh -o /opt/tessery/rollback.sh
+sudo chmod +x /opt/tessery/rollback.sh
+```
+
 By hand: the same steps as [updating by hand](#updating-by-hand), with the older version.
 
 A rollback replaces the app, not the data. Database migrations only run forward, so if the newer release changed the
@@ -160,7 +182,7 @@ Cloud, Azure, Hetzner or DigitalOcean:
 | Symptom | Check |
 |---|---|
 | The browser shows a certificate error | `docker compose logs caddy`. The DNS record must point at this server and ports 80 and 443 must be open. |
-| The site doesn't load after an update | `docker logs tessery-updater`, then `docker compose logs server`. Roll back by hand if the new version doesn't start. |
+| The site doesn't load after an update | `docker logs tessery-updater`, then `docker compose logs server`. If the new version doesn't start, run `sudo /opt/tessery/rollback.sh <version>`, see [Rolling back](#rolling-back). |
 | The Updates page says updates are turned off | `TESSERY_COMPOSE_DIR` in `.env` is empty. |
 | No update shows although a release is out | The server looks at GitHub at most every ten minutes. **Check now** looks again. A `dev` build never offers updates. |
 | Something fails and you need the details | Read the server and worker logs, see [Reading Tessery's logs](operations/logs.md). |
