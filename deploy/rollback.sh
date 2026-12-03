@@ -29,6 +29,8 @@ cd "$DIR" || fail "no Tessery install in $DIR; set TESSERY_DIR"
 docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is missing"
 
 current="$(sed -n 's/^TESSERY_IMAGE_TAG=//p' .env | tail -n 1)"
+had_tag=0
+if grep -q '^TESSERY_IMAGE_TAG=' .env; then had_tag=1; fi
 
 if [ -z "$version" ]; then
   say "Last published versions"
@@ -40,7 +42,9 @@ if [ -z "$version" ]; then
   while read -r v; do
     if [ "$v" = "$current" ]; then echo "  $v   (installed now)"; else echo "  $v"; fi
   done <<< "$tags"
-  [ -n "$current" ] || echo "  (TESSERY_IMAGE_TAG is not set in .env, so the newest version is running)"
+  if [ -z "$current" ] || [ "$current" = latest ]; then
+    echo "  (TESSERY_IMAGE_TAG is ${current:-not set} in .env, so the installed version is usually the newest one above)"
+  fi
   echo
   echo "Roll back with: $0 <version>"
   exit 0
@@ -64,9 +68,17 @@ set_tag() {
   fi
 }
 
+restore_tag() {
+  if [ "$had_tag" = 1 ]; then
+    set_tag "$current"
+  else
+    sed -i '/^TESSERY_IMAGE_TAG=/d' .env
+  fi
+}
+
 wait_healthy() {
   for _ in $(seq 1 "$TRIES"); do
-    if docker compose exec -T server curl -fsS http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
+    if docker compose exec -T server curl -fsS --max-time 5 http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
@@ -78,7 +90,7 @@ start=$SECONDS
 say "Pulling version $version"
 set_tag "$version"
 if ! docker compose pull server worker; then
-  [ -z "$current" ] || set_tag "$current"
+  restore_tag
   fail "could not pull version $version; nothing was changed. Does that version exist?"
 fi
 
@@ -88,7 +100,10 @@ docker compose up -d --no-deps server worker
 say "Waiting for the server to answer /api/health"
 if ! wait_healthy; then
   docker compose ps || true
-  fail "version $version is not healthy either (the previous version was ${current:-unknown}); check: docker compose -f $DIR/compose.yml logs --tail 50 server"
+  say "Version $version is not healthy, putting the previous version back"
+  restore_tag
+  docker compose up -d --no-deps server worker || true
+  fail "version $version is not healthy either, so .env has the previous tag again (${current:-none}) and the services were restarted with it; check: docker compose -f $DIR/compose.yml logs --tail 50 server"
 fi
 
 say "Rolled back to $version in $((SECONDS - start)) seconds"
