@@ -60,6 +60,28 @@ if [ "$yes" != 1 ]; then
   [[ "$answer" =~ ^[Yy] ]] || fail "cancelled, nothing was changed"
 fi
 
+check_migrations() {
+  local applied known
+  applied="$(docker compose exec -T postgres psql -U tessery -d tessery -tAc 'SELECT COALESCE(max(version), 0) FROM _sqlx_migrations' 2>/dev/null | tr -d '[:space:]')" || return 0
+  [[ "$applied" =~ ^[0-9]+$ ]] || return 0
+  known="$(curl -fsS --max-time 10 "https://api.github.com/repos/martian56/tessery/contents/apps/server/crates/tessery-db/migrations?ref=v$version" 2>/dev/null | grep -o '"name": *"[0-9]*_' | grep -o '[0-9]\+' | sort -n | tail -n 1)" || true
+  if [ -z "$known" ]; then
+    echo "Could not check which database migrations version $version knows (GitHub did not answer), so the check was skipped."
+    return 0
+  fi
+  if [ "$applied" -gt "$((10#$known))" ]; then
+    say "Warning: the database is newer than version $version"
+    echo "The database has migration $applied, but version $version only knows migrations up to $((10#$known))."
+    echo "Database migrations only run forward, so that version will probably refuse to start."
+    echo "If it does, the script puts the previous version back, but the data stays as it is. A backup restore is the real way back."
+    if [ "$yes" != 1 ] && [ -t 0 ]; then
+      read -r -p "Try the rollback anyway? [y/N] " answer
+      [[ "$answer" =~ ^[Yy] ]] || fail "cancelled, nothing was changed"
+    fi
+  fi
+}
+check_migrations
+
 set_tag() {
   if grep -q '^TESSERY_IMAGE_TAG=' .env; then
     sed -i "s|^TESSERY_IMAGE_TAG=.*|TESSERY_IMAGE_TAG=$1|" .env
