@@ -122,7 +122,8 @@ those two containers and waits until `/api/health` answers. It exits with an err
 either, and it prints how long a successful rollback took. Add `-y` to skip the question before it starts.
 
 Automatic updates would install the newer version again in the next update window, so the script warns about them and
-offers to turn in-app updates off. A rollback done this way doesn't appear in the Updates history, because it doesn't
+offers to turn in-app updates off. With `-y` it skips that question and only prints the steps, so you have to turn
+them off yourself. A rollback done this way doesn't appear in the Updates history, because it doesn't
 go through the app.
 
 An install made before this script existed doesn't have it yet. Download it once:
