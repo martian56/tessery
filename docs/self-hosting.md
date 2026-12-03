@@ -126,6 +126,11 @@ offers to turn in-app updates off. With `-y` it skips that question and only pri
 them off yourself. A rollback done this way doesn't appear in the Updates history, because it doesn't
 go through the app.
 
+Before it changes anything, the script compares the newest migration in your database with the ones the old version
+knows (it reads them from GitHub) and warns you if the database is newer, because that old version will then refuse
+to start. If that happens the script puts the previous version back, but the data is not rolled back: restore a
+backup instead.
+
 An install made before this script existed doesn't have it yet. Download it once:
 
 ```sh
