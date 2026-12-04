@@ -23,7 +23,7 @@ function date(iso?: string | null): string {
   return iso ? new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : ''
 }
 
-type Move = { target: string; kind: 'update' | 'rollback' }
+type Move = { target: string; kind: 'update' | 'rollback'; undoMigrations?: boolean }
 
 export function UpdatesView() {
   const { data: version, isFetching, refetch } = useSystemVersionQuery(undefined, { pollingInterval: VERSION_POLL_MS })
@@ -42,13 +42,18 @@ export function UpdatesView() {
     toast('error' in r ? errorMessage(r.error) : 'Automatic updates saved', 'error' in r ? 'err' : 'ok')
   }
   const rollBack = async (target: string) => {
+    const undoes = info?.rollbackUndoes
     const ok = await dialogs.confirm({
       title: `Roll back to ${target}?`,
-      body: `The server and worker go back to ${target}. Changes ${current} made to the database stay, so take a backup first if this release changed your data.`,
-      ok: 'Roll back',
+      body: undoes?.length
+        ? `${target} doesn't have database migrations ${undoes.join(', ')}, so Tessery undoes them before it goes back. That drops the tables and columns they added, with their data. Take a backup first.`
+        : undoes
+          ? `The server and worker go back to ${target}. The database stays as it is.`
+          : `The server and worker go back to ${target}. GitHub can't be reached right now, so Tessery can't check whether ${target} works with your database and won't start the rollback. Try again in a minute.`,
+      ok: undoes?.length ? 'Undo migrations and roll back' : 'Roll back',
       danger: true,
     })
-    if (ok) setMove({ target, kind: 'rollback' })
+    if (ok) setMove({ target, kind: 'rollback', undoMigrations: !!undoes?.length })
   }
   const checkNow = () => { refetch(); refetchInfo(); refetchReleases() }
 
@@ -144,7 +149,7 @@ const GIVE_UP_MS = 5 * 60_000
 const POLL_MS = 3000
 
 /** Asks the server to move to `target`, then follows it through the restart until it reports that version. */
-function MoveDialog({ target, kind, onClose }: Move & { onClose: () => void }) {
+function MoveDialog({ target, kind, undoMigrations, onClose }: Move & { onClose: () => void }) {
   const [start] = useStartUpdateMutation()
   const [step, setStep] = useState<Step>('starting')
   const [error, setError] = useState<string | null>(null)
@@ -161,7 +166,7 @@ function MoveDialog({ target, kind, onClose }: Move & { onClose: () => void }) {
     started.current = true
     let stopped = false
     const run = async () => {
-      const r = await start({ version: target })
+      const r = await start({ version: target, undoMigrations })
       if ('error' in r) {
         const status = r.error && 'status' in r.error ? r.error.status : undefined
         setError(status === 404 ? "This server can't update itself from the app yet. Pull the new images on the host and restart Tessery." : errorMessage(r.error))
@@ -192,7 +197,7 @@ function MoveDialog({ target, kind, onClose }: Move & { onClose: () => void }) {
     }
     run()
     return () => { stopped = true }
-  }, [start, target])
+  }, [start, target, undoMigrations])
 
   const at = steps.findIndex((x) => x.id === step)
   return (
