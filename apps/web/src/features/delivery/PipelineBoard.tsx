@@ -148,7 +148,7 @@ function StageCard({ pid, stage, first, previous, checkpoints, latest, onLog }: 
   const others = first ? checkpoints.filter((c) => c.id !== head?.id && c.id !== stage.candidate?.id) : []
 
   return (
-    <div className={clsx(s.card, selected && s.selected)} onClick={() => dispatch(ui.setEnv(stage.key))}>
+    <div className={clsx(s.card, selected && s.selected)} aria-current={selected || undefined} onClick={() => dispatch(ui.setEnv(stage.key))}>
       <div className={s.cardHead}>
         <button className={s.cardTitle} aria-pressed={selected} onClick={(e) => { e.stopPropagation(); dispatch(ui.setEnv(stage.key)) }}>{stage.name}</button>
         <Badge mono>{TARGET[stage.target] ?? stage.target}</Badge>
