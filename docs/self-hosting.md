@@ -118,8 +118,9 @@ sudo /opt/tessery/rollback.sh 0.3.0    # rolls back to 0.3.0
 ```
 
 With a version, the script sets `TESSERY_IMAGE_TAG` in `.env`, pulls the `server` and `worker` images, recreates only
-those two containers and waits until `/api/health` answers. It exits with an error if the older version isn't healthy
-either, and it prints how long a successful rollback took. Add `-y` to skip the question before it starts.
+those two containers and waits until `/api/health` answers. If the older version doesn't start or isn't healthy, it
+puts the previous version back and exits with an error. It prints how long a successful rollback took. Add `-y` to skip
+the questions.
 
 Automatic updates would install the newer version again in the next update window, so the script warns about them and
 offers to turn in-app updates off. With `-y` it skips that question and only prints the steps, so you have to turn
@@ -127,9 +128,11 @@ them off yourself. A rollback done this way doesn't appear in the Updates histor
 go through the app.
 
 Before it changes anything, the script compares the newest migration in your database with the ones the old version
-knows (it reads them from GitHub) and warns you if the database is newer, because that old version will then refuse
-to start. If that happens the script puts the previous version back, but the data is not rolled back: restore a
-backup instead.
+knows (it reads them from GitHub). If the database is newer, the old version wouldn't start, so the installed version
+undoes those migrations first with `tessery-server migrate-down <migration>`. Whatever they added is dropped with the
+data in it, so the script asks first: run `sudo /opt/tessery/backup.sh` before you say yes. Versions released before
+this command existed can't undo migrations, so rolling back from one of them across a database change means
+restoring a backup.
 
 An install made before this script existed doesn't have it yet. Download it once:
 
@@ -140,9 +143,9 @@ sudo chmod +x /opt/tessery/rollback.sh
 
 By hand: the same steps as [updating by hand](#updating-by-hand), with the older version.
 
-A rollback replaces the app, not the data. Database migrations only run forward, so if the newer release changed the
-database, the older version runs against the newer schema. Read the release notes before rolling back across a
-release that mentions database changes, and when in doubt, restore the backup you took before updating instead.
+A rollback replaces the app. **Roll back** in the app doesn't undo database migrations, so the older version won't
+start if the newer release changed the database. Use the script for that, or restore the backup you took before
+updating.
 
 ## Backups
 
