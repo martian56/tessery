@@ -144,9 +144,10 @@ sudo chmod +x /opt/tessery/rollback.sh
 
 By hand: the same steps as [updating by hand](#updating-by-hand), with the older version.
 
-A rollback replaces the app. **Roll back** in the app doesn't undo database migrations, so the older version won't
-start if the newer release changed the database. Use the script for that, or restore the backup you took before
-updating.
+If the newer release changed the database, the older version won't start against it until those changes are undone.
+**Roll back** in the app checks this first: it lists the migrations it has to undo and asks before it goes on, because
+undoing them drops what they added with its data. Take a backup before you confirm. When GitHub can't be reached it
+can't check, so it doesn't start the rollback; try again later or use the script.
 
 ## Backups
 
