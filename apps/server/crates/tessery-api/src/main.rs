@@ -9,6 +9,9 @@ async fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("rotate-key") {
         return tessery_api::rotate::run_command().await;
     }
+    if std::env::args().nth(1).as_deref() == Some("migrate-down") {
+        return migrate_down().await;
+    }
     let config = Config::from_env()?;
     init_tracing(config.log_json);
     let bind = config.bind;
@@ -20,6 +23,26 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     tracing::info!("tessery-server stopped");
+    Ok(())
+}
+
+async fn migrate_down() -> anyhow::Result<()> {
+    let target: i64 = std::env::args()
+        .nth(2)
+        .and_then(|v| v.parse().ok())
+        .context("usage: tessery-server migrate-down <migration>, for example: migrate-down 19")?;
+    let url = std::env::var("TESSERY_DATABASE_URL").context("TESSERY_DATABASE_URL is not set")?;
+    let db = tessery_db::connect(&url, 1).await.context("connecting to Postgres")?;
+    let applied: i64 = sqlx::query_scalar("SELECT COALESCE(max(version), 0) FROM _sqlx_migrations WHERE success")
+        .fetch_one(&db)
+        .await
+        .context("reading the applied migrations")?;
+    if applied <= target {
+        println!("The database is at migration {applied}, nothing to revert.");
+        return Ok(());
+    }
+    tessery_db::revert(&db, target).await.context("reverting migrations")?;
+    println!("Reverted the migrations after {target}, the database is at migration {target} now.");
     Ok(())
 }
 
