@@ -1,8 +1,8 @@
 .side { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .scroll { flex: 1; overflow: auto; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
-.env { display: flex; flex-direction: column; gap: 3px; padding: var(--sp-4) var(--sp-5); border: 1px solid var(--line-2); border-left: 3px solid var(--env, var(--line-2)); border-radius: var(--r-2); background: var(--bg-2); text-align: left; }
+.env { display: flex; flex-direction: column; gap: 3px; padding: var(--sp-4) var(--sp-5); border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--bg-2); text-align: left; }
 .env:hover { border-color: var(--line-3); }
-.env.on { border-color: var(--line-3); border-left-color: var(--env, var(--acc)); background: color-mix(in srgb, var(--env, var(--acc)) 8%, var(--bg-2)); }
+.env.on { border-color: var(--line-3); background: var(--bg-3); }
 .envTop { display: flex; align-items: center; gap: var(--sp-4); }
 .envTop b { flex: 1; }
 .cost { font: var(--fs-11) var(--font-mono); color: var(--tx-2); }
