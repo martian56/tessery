@@ -64,7 +64,10 @@ revert_to=""
 check_migrations() {
   local applied known
   applied="$(docker compose exec -T postgres psql -U tessery -d tessery -tAc 'SELECT COALESCE(max(version), 0) FROM _sqlx_migrations WHERE success' 2>/dev/null | tr -d '[:space:]')" || return 0
-  [[ "$applied" =~ ^[0-9]+$ ]] || return 0
+  if ! [[ "$applied" =~ ^[0-9]+$ ]]; then
+    echo "Could not read the database migrations, so the migration check was skipped."
+    return 0
+  fi
   known="$(curl -fsS --max-time 10 "https://api.github.com/repos/$REPO/contents/apps/server/crates/tessery-db/migrations?ref=v$version" 2>/dev/null | grep -o '"name": *"[0-9]*_' | grep -o '[0-9]\+' | sort -n | tail -n 1)" || true
   if [ -z "$known" ]; then
     echo "Could not check which database migrations version $version knows (GitHub did not answer), so the check was skipped."
@@ -137,7 +140,7 @@ if [ -n "$revert_to" ]; then
     fail "the installed version can't undo database migrations, so nothing was changed. Restore a backup made before the update instead (see docs/self-hosting.md)."
   fi
   say "Undoing database migrations $((revert_to + 1)) and newer"
-  docker compose stop server worker
+  docker compose stop server worker || go_back "Stopping the server and worker failed"
   installed run --rm --no-deps server migrate-down "$revert_to" || go_back "Undoing the migrations failed"
 fi
 

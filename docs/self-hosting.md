@@ -132,7 +132,8 @@ knows (it reads them from GitHub). If the database is newer, the old version wou
 undoes those migrations first with `tessery-server migrate-down <migration>`. Whatever they added is dropped with the
 data in it, so the script asks first: run `sudo /opt/tessery/backup.sh` before you say yes. Versions released before
 this command existed can't undo migrations, so rolling back from one of them across a database change means
-restoring a backup.
+restoring a backup. If the script can't read the migrations from the database or from GitHub, it says the check was
+skipped and goes on; when the old version then doesn't start, it puts the previous version back.
 
 An install made before this script existed doesn't have it yet. Download it once:
 
