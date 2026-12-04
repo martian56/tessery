@@ -243,6 +243,9 @@ pub struct UpdatesInfo {
     pub enabled: bool,
     /// The older version the last move to the running version came from, which a rollback returns to.
     pub rollback_to: Option<String>,
+    /// The database migrations a rollback to `rollback_to` has to undo. Null when there is nothing to roll back to,
+    /// or GitHub can't say which migrations that version has.
+    pub rollback_undoes: Option<Vec<i64>>,
     pub history: Vec<UpdateEntry>,
 }
 
@@ -256,9 +259,17 @@ pub async fn updates(State(state): State<AppState>, p: Principal) -> ApiResult<J
         .find(|u| u.to_version == current)
         .map(|u| u.from_version.clone())
         .filter(|v| is_newer(&current, v));
+    let rollback_undoes = match &rollback_to {
+        Some(v) => match tessery_update::fetch_newest_migration(&state.config.releases_url, v).await {
+            Some(known) => Some(tessery_db::updates::migrations_after(&state.db, known).await?),
+            None => None,
+        },
+        None => None,
+    };
     Ok(Json(UpdatesInfo {
         enabled: state.config.updater.enabled(),
         rollback_to,
+        rollback_undoes,
         history: history
             .into_iter()
             .map(|u| UpdateEntry {
@@ -279,6 +290,10 @@ pub async fn updates(State(state): State<AppState>, p: Principal) -> ApiResult<J
 pub struct StartUpdate {
     /// The version to move to: a newer one updates, an older one rolls back.
     pub version: String,
+    /// Confirms that a rollback may undo the database migrations the older version doesn't have, dropping what they
+    /// added.
+    #[serde(default)]
+    pub undo_migrations: bool,
 }
 
 #[utoipa::path(post, path = "/api/system/update", operation_id = "system_update", tag = "system", request_body = StartUpdate, responses((status = 202, body = crate::routes::dto::Ok), (status = 409, body = crate::error::ErrorBody)))]
@@ -297,7 +312,28 @@ pub async fn start_update(
         return Err(ApiError::Conflict(format!("Tessery already runs {target}")));
     }
     let kind = if is_newer(&target, &current) || !tessery_update::is_version(&current) { "update" } else { "rollback" };
-    state.config.updater.start(&target).await.map_err(|e| match e {
+    if !state.config.updater.enabled() {
+        return Err(ApiError::Conflict(tessery_update::UpdateError::Disabled.to_string()));
+    }
+    let mut revert_to = None;
+    if kind == "rollback" {
+        let known = tessery_update::fetch_newest_migration(&state.config.releases_url, &target).await.ok_or_else(|| {
+            ApiError::Conflict(format!(
+                "Could not check which database migrations {target} has, because GitHub didn't answer. Try again in a minute, or run rollback.sh on the server."
+            ))
+        })?;
+        let newer = tessery_db::updates::migrations_after(&state.db, known).await?;
+        if !newer.is_empty() {
+            if !req.undo_migrations {
+                let list = newer.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
+                return Err(ApiError::Conflict(format!(
+                    "{target} doesn't have database migrations {list}, so rolling back undoes them and drops what they added. Confirm to go on."
+                )));
+            }
+            revert_to = Some(known);
+        }
+    }
+    state.config.updater.start(&target, revert_to).await.map_err(|e| match e {
         tessery_update::UpdateError::Disabled | tessery_update::UpdateError::AlreadyRunning => {
             ApiError::Conflict(e.to_string())
         }
@@ -309,7 +345,7 @@ pub async fn start_update(
         &state.db,
         &p,
         Entry::new(None, if kind == "update" { "system.update" } else { "system.rollback" }, "instance", "instance")
-            .details(json!({ "from": current, "to": target, "trigger": "manual" })),
+            .details(json!({ "from": current, "to": target, "trigger": "manual", "revert_to": revert_to })),
     )
     .await?;
     Ok((StatusCode::ACCEPTED, Json(crate::routes::dto::Ok { ok: true })))

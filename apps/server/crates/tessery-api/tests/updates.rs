@@ -22,6 +22,16 @@ async fn releases() -> String {
         .route(
             "/releases/latest",
             axum::routing::get(|| async { axum::Json(json!({ "tag_name": "v0.2.0", "html_url": "https://example.com/v0.2.0" })) }),
+        )
+        .route(
+            "/contents/apps/server/crates/tessery-db/migrations",
+            axum::routing::get(|| async {
+                axum::Json(json!([
+                    { "name": "0001_identity_and_access.sql" },
+                    { "name": "0017_assets.sql" },
+                    { "name": "0018_release_commit.sql" },
+                ]))
+            }),
         );
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     format!("{base}/latest")
@@ -148,4 +158,50 @@ async fn rollback_only_offers_an_older_version() {
         "after rolling back from 0.2.0, going to 0.2.0 is an update, not a rollback"
     );
     assert_eq!(info["history"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_rollback_asks_before_undoing_migrations_the_older_version_lacks() {
+    let url = releases().await;
+    let app = common::spawn_with(move |c| {
+        c.version = "0.3.0".into();
+        c.releases_url = url;
+        c.updater.compose_dir = Some("/opt/tessery".into());
+        c.updater.docker = "tessery-no-docker".into();
+    })
+    .await;
+    let (admin, _) = app.setup().await;
+    let url = std::env::var("TESSERY_TEST_DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://tessery:tessery@127.0.0.1:15432/tessery".into());
+    let db = sqlx::PgPool::connect(&format!("{}/{}", url.rsplit_once('/').unwrap().0, app.db_name)).await.unwrap();
+    tessery_db::updates::record(&db, "0.2.0", "0.3.0", "update", None).await.unwrap();
+
+    let info: Value = admin.json("/api/system/updates").await;
+    assert_eq!(info["rollbackTo"], "0.2.0");
+    let undoes: Vec<i64> = serde_json::from_value(info["rollbackUndoes"].clone()).unwrap();
+    assert_eq!(undoes, (19..=tessery_db::latest_migration()).collect::<Vec<_>>());
+
+    let r = admin.post("/api/system/update", json!({ "version": "0.2.0" })).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let body: Value = r.json().await.unwrap();
+    assert!(body["error"]["message"].as_str().unwrap().contains("migrations 19"), "{body}");
+
+    let r = admin.post("/api/system/update", json!({ "version": "0.2.0", "undoMigrations": true })).await;
+    assert_eq!(r.status(), StatusCode::INTERNAL_SERVER_ERROR, "confirmed, so it goes on to start the updater");
+    let applied: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations").fetch_one(&db).await.unwrap();
+    assert_eq!(applied, tessery_db::latest_migration(), "the updater undoes migrations, not the request");
+}
+
+#[tokio::test]
+async fn a_rollback_is_refused_when_github_cannot_say_which_migrations_the_version_has() {
+    let app = common::spawn_with(|c| {
+        c.version = "0.3.0".into();
+        c.updater.compose_dir = Some("/opt/tessery".into());
+    })
+    .await;
+    let (admin, _) = app.setup().await;
+    let r = admin.post("/api/system/update", json!({ "version": "0.2.0", "undoMigrations": true })).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let body: Value = r.json().await.unwrap();
+    assert!(body["error"]["message"].as_str().unwrap().contains("GitHub"), "{body}");
 }
