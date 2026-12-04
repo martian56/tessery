@@ -37,3 +37,13 @@ pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Er
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     MIGRATOR.run(pool).await
 }
+
+/// Reverts every applied migration newer than `target`, newest first.
+pub async fn revert(pool: &PgPool, target: i64) -> Result<(), sqlx::migrate::MigrateError> {
+    MIGRATOR.undo(pool, target).await
+}
+
+/// The newest migration this build knows.
+pub fn latest_migration() -> i64 {
+    MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
+}

@@ -7,7 +7,7 @@ mod github;
 mod updater;
 mod version;
 
-pub use github::{Release, fetch_latest, fetch_releases};
+pub use github::{Release, fetch_latest, fetch_newest_migration, fetch_releases};
 pub use updater::{UpdateError, Updater};
 pub use version::{is_newer, is_version};
 

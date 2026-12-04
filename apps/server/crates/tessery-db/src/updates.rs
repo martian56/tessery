@@ -48,3 +48,11 @@ pub async fn list(ex: impl PgExecutor<'_>, limit: i64) -> DbResult<Vec<SystemUpd
     .fetch_all(ex)
     .await?)
 }
+
+/// The applied migrations newer than `version`, oldest first.
+pub async fn migrations_after(ex: impl PgExecutor<'_>, version: i64) -> DbResult<Vec<i64>> {
+    Ok(sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success AND version > $1 ORDER BY version")
+        .bind(version)
+        .fetch_all(ex)
+        .await?)
+}

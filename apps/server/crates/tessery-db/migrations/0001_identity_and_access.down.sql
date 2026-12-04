@@ -1,0 +1,9 @@
+DROP TABLE role_bindings;
+DROP TYPE scope_kind;
+DROP TYPE subject_kind;
+DROP TABLE roles;
+DROP TABLE team_members;
+DROP TABLE teams;
+DROP TABLE org_members;
+DROP TABLE organizations;
+DROP TABLE users;

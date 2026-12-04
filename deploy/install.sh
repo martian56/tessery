@@ -21,14 +21,14 @@ systemctl enable --now docker >/dev/null 2>&1 || true
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 mkdir -p "$DIR"
 cd "$DIR"
-for f in compose.yml .env.example backup.sh restore.sh; do
+for f in compose.yml .env.example backup.sh restore.sh rollback.sh; do
   if [ -n "$HERE" ] && [ "$HERE" != "$DIR" ] && [ -f "$HERE/$f" ]; then
     cp "$HERE/$f" "$f"
   elif [ ! -f "$f" ]; then
     curl -fsSL "$SOURCE/$f" -o "$f"
   fi
 done
-chmod +x backup.sh restore.sh
+chmod +x backup.sh restore.sh rollback.sh
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 if [ -f .env ]; then

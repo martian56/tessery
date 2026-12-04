@@ -50,7 +50,7 @@ impl AutoUpdates {
             return Ok(());
         }
         self.attempted = Some(latest.version.clone());
-        match self.updater.start(&latest.version).await {
+        match self.updater.start(&latest.version, None).await {
             Ok(()) => {}
             Err(tessery_update::UpdateError::AlreadyRunning) => return Ok(()),
             Err(e) => return Err(e.into()),

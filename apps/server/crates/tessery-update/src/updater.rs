@@ -2,20 +2,31 @@ use tokio::process::Command;
 
 const CONTAINER: &str = "tessery-updater";
 
-/// Pins the target version in `.env`, so a later `docker compose up -d` keeps it, then recreates only the app
-/// services. `--no-deps` keeps Postgres, Redis, RabbitMQ and object storage running: without it, a Compose version
-/// other than the one that started them sees their config as changed and recreates them too. The server applies
-/// any new migrations when it starts.
+/// Pulls the target images, then pins the target version in `.env`, so a later `docker compose up -d` keeps it, and
+/// recreates only the app services. `--no-deps` keeps Postgres, Redis, RabbitMQ and object storage running: without
+/// it, a Compose version other than the one that started them sees their config as changed and recreates them too.
+/// The server applies any new migrations when it starts. A rollback to a release that doesn't know every applied
+/// migration sets `TESSERY_REVERT_TO`, and the installed version undoes the newer ones before the switch, because the
+/// older version would refuse to start against them.
 const SCRIPT: &str = r#"set -eu
 cd "$TESSERY_COMPOSE_DIR"
 touch .env
+echo "moving Tessery to $TESSERY_TARGET"
+TESSERY_IMAGE_TAG="$TESSERY_TARGET" docker compose pull server worker
+if [ -n "${TESSERY_REVERT_TO:-}" ]; then
+  echo "undoing the database migrations after $TESSERY_REVERT_TO"
+  docker compose stop server worker
+  if ! docker compose run --rm --no-deps server migrate-down "$TESSERY_REVERT_TO"; then
+    echo "could not undo the migrations, so Tessery stays on the installed version"
+    docker compose up -d --no-deps server worker
+    exit 1
+  fi
+fi
 if grep -q '^TESSERY_IMAGE_TAG=' .env; then
   sed -i "s|^TESSERY_IMAGE_TAG=.*|TESSERY_IMAGE_TAG=$TESSERY_TARGET|" .env
 else
   echo "TESSERY_IMAGE_TAG=$TESSERY_TARGET" >> .env
 fi
-echo "moving Tessery to $TESSERY_TARGET"
-docker compose pull server worker
 docker compose up -d --no-deps server worker
 echo "Tessery is on $TESSERY_TARGET"
 "#;
@@ -56,9 +67,10 @@ impl Updater {
         self.compose_dir.is_some()
     }
 
-    /// Starts a detached updater container that moves the instance to `target`. It returns once the container is
-    /// running; the update itself then replaces this process.
-    pub async fn start(&self, target: &str) -> Result<(), UpdateError> {
+    /// Starts a detached updater container that moves the instance to `target`, first undoing the migrations after
+    /// `revert_to` if it is set. It returns once the container is running; the update itself then replaces this
+    /// process.
+    pub async fn start(&self, target: &str, revert_to: Option<i64>) -> Result<(), UpdateError> {
         let dir = self.compose_dir.as_deref().ok_or(UpdateError::Disabled)?;
         if !crate::is_version(target) {
             return Err(UpdateError::BadVersion(target.to_owned()));
@@ -74,6 +86,7 @@ impl Updater {
         let mount = format!("{dir}:{dir}");
         let env_dir = format!("TESSERY_COMPOSE_DIR={dir}");
         let env_target = format!("TESSERY_TARGET={target}");
+        let env_revert = format!("TESSERY_REVERT_TO={}", revert_to.map(|v| v.to_string()).unwrap_or_default());
         self.docker(&[
             "run",
             "--detach",
@@ -91,13 +104,15 @@ impl Updater {
             &env_dir,
             "--env",
             &env_target,
+            "--env",
+            &env_revert,
             &self.image,
             "sh",
             "-c",
             SCRIPT,
         ])
         .await?;
-        tracing::info!(target, "started the updater");
+        tracing::info!(target, ?revert_to, "started the updater");
         Ok(())
     }
 

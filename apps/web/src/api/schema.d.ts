@@ -1179,6 +1179,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project}/environments/{env}/destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deletes everything an environment created: containers and volumes, a Kubernetes namespace, or for a cloud target
+         *     every resource Terraform made. The data is gone; the next release starts from nothing.
+         */
+        post: operations["destroy_env"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project}/environments/{env}/kubernetes/check": {
         parameters: {
             query?: never;
@@ -2062,6 +2082,8 @@ export interface components {
             queue: boolean;
             redis: boolean;
             status: string;
+            /** @description The background worker, seen through its heartbeat in Redis. */
+            worker: boolean;
         };
         InstanceDto: {
             /** Format: double */
@@ -2648,6 +2670,11 @@ export interface components {
             target: string;
         };
         StartUpdate: {
+            /**
+             * @description Confirms that a rollback may undo the database migrations the older version doesn't have, dropping what they
+             *     added.
+             */
+            undoMigrations?: boolean;
             /** @description The version to move to: a newer one updates, an older one rolls back. */
             version: string;
         };
@@ -2789,6 +2816,11 @@ export interface components {
             history: components["schemas"]["UpdateEntry"][];
             /** @description The older version the last move to the running version came from, which a rollback returns to. */
             rollbackTo?: string | null;
+            /**
+             * @description The database migrations a rollback to `rollback_to` has to undo. Null when there is nothing to roll back to,
+             *     or GitHub can't say which migrations that version has.
+             */
+            rollbackUndoes?: number[] | null;
         };
         UserDto: {
             /** Format: date-time */
@@ -5190,6 +5222,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RowsDto"];
+                };
+            };
+        };
+    };
+    destroy_env: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
                 };
             };
         };

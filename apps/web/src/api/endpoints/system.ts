@@ -14,7 +14,7 @@ export const systemApi = baseApi.injectEndpoints({
     systemVersion: b.query<VersionInfo, void>({ query: () => '/system/version' }),
     systemUpdates: b.query<UpdatesInfo, void>({ query: () => '/system/updates' }),
     systemReleases: b.query<S['SystemReleaseList'], void>({ query: () => '/system/releases' }),
-    startUpdate: b.mutation<void, { version: string }>({ query: (body) => ({ url: '/system/update', method: 'POST', body }) }),
+    startUpdate: b.mutation<void, { version: string; undoMigrations?: boolean }>({ query: (body) => ({ url: '/system/update', method: 'POST', body }) }),
   }),
 })
 
