@@ -71,3 +71,17 @@ pub async fn fetch_releases(latest_url: &str) -> Option<Vec<Release>> {
     let raw: Vec<Raw> = get(&list).await?.json().await.ok()?;
     Some(raw.into_iter().filter_map(Raw::into_release).collect())
 }
+
+#[derive(Deserialize)]
+struct Entry {
+    name: String,
+}
+
+/// The newest database migration in release `version`, read from the repository at that tag, or `None` when GitHub
+/// can't be reached.
+pub async fn fetch_newest_migration(latest_url: &str, version: &str) -> Option<i64> {
+    let repo = latest_url.trim_end_matches("/latest").trim_end_matches("/releases");
+    let url = format!("{repo}/contents/apps/server/crates/tessery-db/migrations?ref=v{version}");
+    let files: Vec<Entry> = get(&url).await?.json().await.ok()?;
+    files.iter().filter_map(|f| f.name.split('_').next()?.parse::<i64>().ok()).max()
+}
