@@ -59,7 +59,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - uses: crazy-max/ghaction-github-runtime@v3
+      - uses: crazy-max/ghaction-github-runtime@v4
 
       - run: npm ci
       - run: npm run verify:codegen -- ${{ matrix.filter }}
