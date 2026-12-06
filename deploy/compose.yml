@@ -96,7 +96,7 @@ services:
       retries: 20
 
   seaweedfs:
-    image: chrislusf/seaweedfs:3.80
+    image: chrislusf/seaweedfs:4.56
     restart: unless-stopped
     logging: *logging
     environment:
