@@ -19,7 +19,7 @@ tessery-cloud = { path = "crates/tessery-cloud" }
 tessery-notify = { path = "crates/tessery-notify" }
 tessery-update = { path = "crates/tessery-update" }
 
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 anyhow = "1.0.104"
 base64 = "0.23"
 ring = "0.17"
