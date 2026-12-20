@@ -7,12 +7,38 @@ mod github;
 mod updater;
 mod version;
 
-pub use github::{Release, fetch_latest, fetch_newest_migration, fetch_releases};
+pub use github::{Release, fetch_latest, fetch_newest, fetch_newest_migration, fetch_releases, newest};
 pub use updater::{UpdateError, Updater};
 pub use version::{is_newer, is_version};
 
 /// Where the latest release is read from; the list of releases is the same address without `/latest`.
 pub const RELEASES_URL: &str = "https://api.github.com/repos/martian56/tessery/releases/latest";
+
+/// Which releases an instance updates to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Only full releases.
+    Stable,
+    /// Release candidates and other pre-releases too.
+    Prerelease,
+}
+
+impl Channel {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "stable" => Some(Self::Stable),
+            "prerelease" => Some(Self::Prerelease),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Prerelease => "prerelease",
+        }
+    }
+}
 
 /// The version this build runs, from `TESSERY_VERSION`; `dev` when built without one.
 pub fn current_version() -> String {
@@ -36,7 +62,27 @@ pub fn in_window(hour: u8, from: u8, to: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_window, is_newer};
+    use super::{Release, in_window, is_newer, newest};
+
+    fn release(version: &str) -> Release {
+        Release {
+            version: version.into(),
+            name: version.into(),
+            notes: String::new(),
+            url: String::new(),
+            published_at: None,
+            prerelease: version.contains('-'),
+        }
+    }
+
+    #[test]
+    fn newest_picks_the_highest_version_whatever_the_order() {
+        let list = ["0.5.1", "0.5.2-rc.1", "0.5.0", "0.5.2-rc.2"].map(release).to_vec();
+        assert_eq!(newest(list).map(|r| r.version).as_deref(), Some("0.5.2-rc.2"));
+        let list = ["0.5.2-rc.2", "0.5.2", "0.5.1"].map(release).to_vec();
+        assert_eq!(newest(list).map(|r| r.version).as_deref(), Some("0.5.2"), "a release beats its candidates");
+        assert!(newest(Vec::new()).is_none());
+    }
 
     #[test]
     fn windows_can_run_past_midnight() {

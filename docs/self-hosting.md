@@ -60,6 +60,8 @@ Everything about versions is on **Instance admin → Updates**:
 
 - **This installation** shows the running version and the latest release. **Update** starts the update and follows
   it until the new version answers, then reloads the page.
+- **Channel** picks which releases are offered. **Stable**, the default, offers full releases only. **Pre-release**
+  also offers release candidates such as `0.3.0-rc.1`, here and in automatic updates.
 - **Automatic updates** installs new releases by itself inside a daily window you choose, in whole UTC hours. The page
   shows the window in your own time zone too. It's off until you turn it on.
 - **Roll back** takes you back to the version the last update came from.

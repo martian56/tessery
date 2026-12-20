@@ -16,6 +16,7 @@ async fn releases() -> String {
                     { "tag_name": "v0.2.0-rc.1", "body": "Candidate", "html_url": "https://example.com/rc", "prerelease": true, "draft": false },
                     { "tag_name": "v0.3.0", "body": "Not out yet", "html_url": "", "prerelease": false, "draft": true },
                     { "tag_name": "nightly", "body": "", "html_url": "", "prerelease": false, "draft": false },
+                    { "tag_name": "v0.3.0-rc.1", "body": "Next candidate", "html_url": "https://example.com/v0.3.0-rc.1", "prerelease": true, "draft": false },
                 ]))
             }),
         )
@@ -124,6 +125,35 @@ async fn automatic_update_window_is_an_admin_setting() {
 }
 
 #[tokio::test]
+async fn the_prerelease_channel_offers_release_candidates() {
+    let url = releases().await;
+    let app = common::spawn_with(move |c| {
+        c.version = "0.2.0".into();
+        c.releases_url = url;
+    })
+    .await;
+    let (admin, _) = app.setup().await;
+    let s: Value = admin.json("/api/admin/settings").await;
+    assert_eq!(s["updateChannel"], "stable", "stable by default");
+    let v: Value = admin.json("/api/system/version").await;
+    assert_eq!((v["latest"].clone(), v["updateAvailable"].clone()), (json!("0.2.0"), json!(false)));
+
+    assert_eq!(
+        admin.put("/api/admin/settings", json!({ "updateChannel": "nightly" })).await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let r = admin.put("/api/admin/settings", json!({ "updateChannel": "prerelease" })).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: Value = admin.json("/api/system/version").await;
+    assert_eq!((v["latest"].clone(), v["updateAvailable"].clone()), (json!("0.3.0-rc.1"), json!(true)));
+    assert_eq!(v["releaseUrl"], "https://example.com/v0.3.0-rc.1");
+
+    admin.put("/api/admin/settings", json!({ "updateChannel": "stable" })).await;
+    let v: Value = admin.json("/api/system/version").await;
+    assert_eq!(v["latest"], "0.2.0", "back on stable");
+}
+
+#[tokio::test]
 async fn lists_published_releases_for_the_changelog() {
     let url = releases().await;
     let app = common::spawn_with(move |c| c.releases_url = url).await;
@@ -131,7 +161,7 @@ async fn lists_published_releases_for_the_changelog() {
     let list: Value = admin.json("/api/system/releases").await;
     let releases = list["releases"].as_array().unwrap();
     let versions: Vec<&str> = releases.iter().map(|r| r["version"].as_str().unwrap()).collect();
-    assert_eq!(versions, ["0.2.0", "0.2.0-rc.1"], "drafts and tags that aren't versions are left out");
+    assert_eq!(versions, ["0.2.0", "0.2.0-rc.1", "0.3.0-rc.1"], "drafts and tags that aren't versions are left out");
     assert_eq!(releases[0]["name"], "v0.2.0", "an empty name falls back to the tag");
     assert_eq!(releases[0]["notes"], "Adds updates");
     assert_eq!(releases[1]["prerelease"], true);

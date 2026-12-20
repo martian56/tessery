@@ -2572,6 +2572,8 @@ export interface components {
              * @description Days of container metrics to keep, 1 to 90.
              */
             metricsRetentionDays: number;
+            /** @description `stable` offers only full releases; `prerelease` offers release candidates too, by hand and automatically. */
+            updateChannel: string;
         };
         /** @description Fields left out keep their stored value. */
         SettingsUpdate: {
@@ -2583,6 +2585,7 @@ export interface components {
             autoUpdateTo?: number | null;
             /** Format: int32 */
             metricsRetentionDays?: number | null;
+            updateChannel?: string | null;
         };
         SetupRequest: {
             email: string;
@@ -2851,7 +2854,7 @@ export interface components {
         VersionInfo: {
             /** @description The version this instance runs, or `dev` for a build without one. */
             current: string;
-            /** @description The newest published release, or null when GitHub can't be reached. */
+            /** @description The newest published release on the instance's update channel, or null when GitHub can't be reached. */
             latest?: string | null;
             /** @description The latest release's notes on GitHub. */
             releaseUrl?: string | null;

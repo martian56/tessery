@@ -126,7 +126,7 @@ pub async fn setup(
     Ok((StatusCode::CREATED, jar, Json(SetupResponse { user: user.into(), org_id: org.id })))
 }
 
-use tessery_update::Release;
+use tessery_update::{Channel, Release};
 pub use tessery_update::{RELEASES_URL, is_newer};
 
 const RELEASE_CACHE_SECS: u64 = 600;
@@ -138,7 +138,7 @@ const MISS_CACHE_SECS: u64 = 120;
 pub struct VersionInfo {
     /// The version this instance runs, or `dev` for a build without one.
     pub current: String,
-    /// The newest published release, or null when GitHub can't be reached.
+    /// The newest published release on the instance's update channel, or null when GitHub can't be reached.
     pub latest: Option<String>,
     /// The latest release's notes on GitHub.
     pub release_url: Option<String>,
@@ -178,8 +178,17 @@ async fn cached<T: Serialize + serde::de::DeserializeOwned>(
     found
 }
 
+/// The newest release on the instance's channel.
 async fn latest_release(state: &AppState) -> Option<Release> {
-    cached(state, "latest-release", tessery_update::fetch_latest(&state.config.releases_url)).await
+    let channel = match tessery_db::settings::auto_update(&state.db).await {
+        Ok(a) => Channel::parse(&a.channel).unwrap_or(Channel::Stable),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read the update channel; using stable");
+            Channel::Stable
+        }
+    };
+    let key = format!("latest-release-{}", channel.as_str());
+    cached(state, &key, tessery_update::fetch_newest(&state.config.releases_url, channel)).await
 }
 
 #[derive(Serialize, ToSchema)]

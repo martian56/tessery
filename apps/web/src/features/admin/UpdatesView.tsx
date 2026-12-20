@@ -10,6 +10,11 @@ import { Card, PageTitle, Table, muted } from '@/features/chrome/PageLayout'
 import { ReleaseNotes } from './ReleaseNotes'
 import s from './UpdatesView.module.css'
 
+const CHANNELS = [
+  { value: 'stable', label: 'Stable' },
+  { value: 'prerelease', label: 'Pre-release' },
+]
+
 const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` }))
 
 /** The UTC hour as a time in the viewer's own zone, so admins can pick a window without converting by hand. */
@@ -41,6 +46,11 @@ export function UpdatesView() {
     const r = await put(patch)
     toast('error' in r ? errorMessage(r.error) : 'Automatic updates saved', 'error' in r ? 'err' : 'ok')
   }
+  const saveChannel = async (updateChannel: string) => {
+    const r = await put({ updateChannel })
+    toast('error' in r ? errorMessage(r.error) : 'Update channel saved', 'error' in r ? 'err' : 'ok')
+    if (!('error' in r)) refetch()
+  }
   const rollBack = async (target: string) => {
     const undoes = info?.rollbackUndoes
     const ok = await dialogs.confirm({
@@ -65,12 +75,17 @@ export function UpdatesView() {
         <dl className={s.facts}>
           <dt>Running</dt>
           <dd className={s.mono}>{current ?? '…'}</dd>
-          <dt>Latest release</dt>
+          <dt>{settings?.updateChannel === 'prerelease' ? 'Latest release or pre-release' : 'Latest release'}</dt>
           <dd>
             {latest ? <><span className={s.mono}>{latest}</span>{version?.releaseUrl && <a className={s.link} href={version.releaseUrl} target="_blank" rel="noreferrer">Release notes</a>}</>
               : version ? <span className={muted}>GitHub can't be reached, or nothing is released yet</span> : '…'}
           </dd>
         </dl>
+        {settings && (
+          <Field label="Channel" hint={settings.updateChannel === 'prerelease' ? 'Offers release candidates as well as stable releases, here and in automatic updates.' : 'Offers stable releases only.'}>
+            <Select aria-label="Update channel" value={settings.updateChannel} options={CHANNELS} disabled={saving} onChange={saveChannel} />
+          </Field>
+        )}
         {current === 'dev' && <p className={muted}>This is a development build, so it never offers updates.</p>}
         {info && !enabled && (
           <p className={s.callout}>
@@ -85,7 +100,7 @@ export function UpdatesView() {
 
       <Card title="Automatic updates" actions={settings?.autoUpdate ? <Badge tone="ok">on</Badge> : <Badge>off</Badge>}>
         <Switch checked={!!settings?.autoUpdate} disabled={saving || !settings || !enabled} label="Install new releases automatically" onChange={(v) => saveAuto({ autoUpdate: v })} />
-        <p className={muted}>Once a day, inside the window below, Tessery installs the latest release if it's newer. Pre-releases are never installed.</p>
+        <p className={muted}>Inside the window below, Tessery installs the latest release on its channel if it's newer.</p>
         {settings && (
           <Field label="Window (UTC)" hint={`${localTime(settings.autoUpdateFrom)} to ${localTime(settings.autoUpdateTo)} your time. A window that ends before it starts runs past midnight.`}>
             <div className={s.window}>
