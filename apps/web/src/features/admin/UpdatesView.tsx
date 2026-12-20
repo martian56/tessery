@@ -49,7 +49,6 @@ export function UpdatesView() {
   const saveChannel = async (updateChannel: string) => {
     const r = await put({ updateChannel })
     toast('error' in r ? errorMessage(r.error) : 'Update channel saved', 'error' in r ? 'err' : 'ok')
-    if (!('error' in r)) refetch()
   }
   const rollBack = async (target: string) => {
     const undoes = info?.rollbackUndoes

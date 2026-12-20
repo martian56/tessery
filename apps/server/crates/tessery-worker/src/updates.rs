@@ -45,6 +45,9 @@ impl AutoUpdates {
         self.last_check = Some(Instant::now());
         let channel = tessery_update::Channel::parse(&auto.channel).unwrap_or(tessery_update::Channel::Stable);
         let Some(latest) = tessery_update::fetch_newest(&self.releases_url, channel).await else { return Ok(()) };
+        if tessery_db::settings::auto_update(db).await?.channel != auto.channel {
+            return Ok(());
+        }
         if !tessery_update::is_newer(&latest.version, &self.current)
             || self.attempted.as_deref() == Some(latest.version.as_str())
         {

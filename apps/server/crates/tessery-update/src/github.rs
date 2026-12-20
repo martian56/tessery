@@ -68,17 +68,21 @@ pub async fn fetch_latest(latest_url: &str) -> Option<Release> {
 
 /// The most recent published releases, newest first, or `None` when GitHub can't be reached.
 pub async fn fetch_releases(latest_url: &str) -> Option<Vec<Release>> {
-    let list = format!("{}?per_page=30", latest_url.trim_end_matches("/latest"));
+    fetch_page(latest_url, 30).await
+}
+
+async fn fetch_page(latest_url: &str, per_page: u8) -> Option<Vec<Release>> {
+    let list = format!("{}?per_page={per_page}", latest_url.trim_end_matches("/latest"));
     let raw: Vec<Raw> = get(&list).await?.json().await.ok()?;
     Some(raw.into_iter().filter_map(Raw::into_release).collect())
 }
 
-/// The newest release on the channel: the one GitHub marks latest on `stable`, the newest of all, pre-releases
-/// included, on `prerelease`. `None` when there is none or GitHub can't be reached.
+/// The newest release on the channel: the one GitHub marks latest on `stable`, the newest of the last hundred,
+/// pre-releases included, on `prerelease`. `None` when there is none or GitHub can't be reached.
 pub async fn fetch_newest(latest_url: &str, channel: Channel) -> Option<Release> {
     match channel {
         Channel::Stable => fetch_latest(latest_url).await,
-        Channel::Prerelease => newest(fetch_releases(latest_url).await?),
+        Channel::Prerelease => newest(fetch_page(latest_url, 100).await?),
     }
 }
 
