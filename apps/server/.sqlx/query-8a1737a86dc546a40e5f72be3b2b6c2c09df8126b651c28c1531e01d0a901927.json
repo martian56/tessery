@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE instance_settings SET auto_update = coalesce($1, auto_update), auto_update_from = coalesce($2, auto_update_from), auto_update_to = coalesce($3, auto_update_to), update_channel = coalesce($4, update_channel)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Int2",
+        "Int2",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a1737a86dc546a40e5f72be3b2b6c2c09df8126b651c28c1531e01d0a901927"
+}

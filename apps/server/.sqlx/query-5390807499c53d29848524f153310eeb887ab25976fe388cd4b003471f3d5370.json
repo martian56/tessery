@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT auto_update AS enabled, auto_update_from AS from_hour, auto_update_to AS to_hour FROM instance_settings",
+  "query": "SELECT auto_update AS enabled, auto_update_from AS from_hour, auto_update_to AS to_hour, update_channel AS channel FROM instance_settings",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "auto_update_to"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "channel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "update_channel"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "bd7d075b7c88a01db5c8d36d6b6ee9fddc1aeaa945698f019c7c0ab53c0cc61f"
+  "hash": "5390807499c53d29848524f153310eeb887ab25976fe388cd4b003471f3d5370"
 }

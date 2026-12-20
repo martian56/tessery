@@ -61,9 +61,9 @@ git push origin v0.3.0-rc.1
 ```
 
 `Cargo.toml` says `0.3.0`; the check compares it with the part of the tag before the `-`. The images are pushed as
-`0.3.0-rc.1` only, never as `latest`, and the GitHub Release is marked as a pre-release, so installations don't offer
-it as an update. To try it on a test installation, set `TESSERY_IMAGE_TAG=0.3.0-rc.1` in its `.env` and run
-`docker compose up -d`.
+`0.3.0-rc.1` only, never as `latest`, and the GitHub Release is marked as a pre-release, so installations on the
+stable channel don't offer it. To try it, switch a test installation to the Pre-release channel under Instance admin,
+Updates, and update from there, or set `TESSERY_IMAGE_TAG=0.3.0-rc.1` in its `.env` and run `docker compose up -d`.
 
 ## When something goes wrong
 

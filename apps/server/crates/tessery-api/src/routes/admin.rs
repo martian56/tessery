@@ -81,6 +81,8 @@ pub struct Settings {
     pub auto_update_from: i16,
     /// End of the window, a UTC hour from 0 to 23, not included. Before the start, the window runs past midnight.
     pub auto_update_to: i16,
+    /// `stable` offers only full releases; `prerelease` offers release candidates too, by hand and automatically.
+    pub update_channel: String,
 }
 
 /// Fields left out keep their stored value.
@@ -92,6 +94,7 @@ pub struct SettingsUpdate {
     pub auto_update: Option<bool>,
     pub auto_update_from: Option<i16>,
     pub auto_update_to: Option<i16>,
+    pub update_channel: Option<String>,
 }
 
 #[utoipa::path(get, path = "/api/admin/settings", tag = "admin", responses((status = 200, body = Settings)))]
@@ -105,6 +108,7 @@ pub async fn get_settings(State(state): State<AppState>, p: Principal) -> ApiRes
         auto_update: auto.enabled,
         auto_update_from: auto.from_hour,
         auto_update_to: auto.to_hour,
+        update_channel: auto.channel,
     }))
 }
 
@@ -123,6 +127,9 @@ pub async fn put_settings(
             return Err(ApiError::invalid(field, "use an hour from 0 to 23"));
         }
     }
+    if req.update_channel.as_deref().is_some_and(|c| tessery_update::Channel::parse(c).is_none()) {
+        return Err(ApiError::invalid("updateChannel", "use stable or prerelease"));
+    }
     if req.auto_update == Some(true) && !state.config.updater.enabled() {
         return Err(ApiError::Conflict(tessery_update::UpdateError::Disabled.to_string()));
     }
@@ -133,15 +140,25 @@ pub async fn put_settings(
     if let Some(days) = req.metrics_retention_days {
         tessery_db::metrics::set_retention_days(&mut *tx, days).await?;
     }
-    if req.auto_update.is_some() || req.auto_update_from.is_some() || req.auto_update_to.is_some() {
-        tessery_db::settings::set_auto_update(&mut *tx, req.auto_update, req.auto_update_from, req.auto_update_to)
-            .await?;
+    if req.auto_update.is_some()
+        || req.auto_update_from.is_some()
+        || req.auto_update_to.is_some()
+        || req.update_channel.is_some()
+    {
+        tessery_db::settings::set_auto_update(
+            &mut *tx,
+            req.auto_update,
+            req.auto_update_from,
+            req.auto_update_to,
+            req.update_channel.as_deref(),
+        )
+        .await?;
     }
     audit::record(
         &mut *tx,
         &p,
         Entry::new(None, "admin.settings_update", "instance", "instance")
-            .details(json!({ "allowOrgCreation": req.allow_org_creation, "metricsRetentionDays": req.metrics_retention_days, "autoUpdate": req.auto_update, "autoUpdateFrom": req.auto_update_from, "autoUpdateTo": req.auto_update_to })),
+            .details(json!({ "allowOrgCreation": req.allow_org_creation, "metricsRetentionDays": req.metrics_retention_days, "autoUpdate": req.auto_update, "autoUpdateFrom": req.auto_update_from, "autoUpdateTo": req.auto_update_to, "updateChannel": req.update_channel })),
     )
     .await?;
     tx.commit().await.map_err(tessery_db::DbError::from)?;
