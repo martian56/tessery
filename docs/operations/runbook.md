@@ -8,7 +8,7 @@ All commands are run on the server, in the folder where Tessery is installed (`/
 cd /opt/tessery
 ```
 
-Run the `docker compose` commands as root or as a user in the `docker` group. Run the scripts (`rollback.sh`, `backup.sh`) with `sudo`, as shown below.
+Start with `sudo -i` and run everything below as root. The installer writes `.env` as root with mode 600, so `docker compose` cannot read it as a normal user, and being in the `docker` group is not enough.
 
 ## 1. How alerts arrive and who looks first
 
@@ -43,7 +43,7 @@ A healthy server answers `200` with `"status":"ok"`. A server that is up but has
 | `database` | The server cannot reach Postgres | `docker compose logs --tail 100 postgres`, then `docker compose ps` |
 | `redis` | The server cannot reach Redis | `docker compose logs --tail 100 redis` |
 | `queue` | The server cannot reach RabbitMQ | `docker compose logs --tail 100 rabbitmq` |
-| `engine` | The server's deploy engine does not answer | `docker compose logs --tail 100 server` |
+| `engine` | The server's code generation engine (its Node processes) does not answer | `docker compose logs --tail 100 server` |
 | `worker` | The worker has not written its heartbeat, or has stopped | `docker compose logs --tail 100 worker` |
 
 Right after a start or restart, only the `worker` field can be `false` for a minute or two, until the worker has written its first heartbeat. Give that one up to two minutes. If `database`, `redis`, `queue` or `engine` is `false`, do not wait: start on it straight away.
@@ -81,8 +81,8 @@ Roll back when the problem started right after an update and the logs or the hea
 - If the app will not start, use the script on the server:
 
 ```sh
-sudo /opt/tessery/rollback.sh          # lists the last ten published versions
-sudo /opt/tessery/rollback.sh 0.3.0    # rolls back to 0.3.0
+/opt/tessery/rollback.sh          # lists the last ten published versions
+/opt/tessery/rollback.sh 0.3.0    # rolls back to 0.3.0
 ```
 
 Before you confirm, read the database warning the script prints. If the newer version changed the database, rolling back undoes those changes and drops the data they added, so you need a backup first.
@@ -90,22 +90,22 @@ Before you confirm, read the database warning the script prints. If the newer ve
 `backup.sh` keeps only the last seven archives and deletes the older ones, so first set the newest existing archive aside (skip this if there is none yet):
 
 ```sh
-sudo mkdir -p /opt/tessery/keep
-sudo cp -p "$(ls -1t /opt/tessery/backups/tessery-*.tar.gz | head -n 1)" /opt/tessery/keep/
+mkdir -p /opt/tessery/keep
+cp -p "$(ls -1t /opt/tessery/backups/tessery-*.tar.gz | head -n 1)" /opt/tessery/keep/
 ```
 
 Then take a new backup:
 
 ```sh
-sudo /opt/tessery/backup.sh
+/opt/tessery/backup.sh
 ```
 
 `backup.sh` needs `postgres`, `server` and `seaweedfs` to be running. If the server will not start, it fails and writes no archive. In that case save the database and `.env` by hand (Postgres keeps running, so this works). This is only a database dump, not a full archive for `restore.sh`:
 
 ```sh
 cd /opt/tessery
-sudo docker compose exec -T postgres pg_dump -U tessery -d tessery | gzip -c | sudo tee /opt/tessery/keep/database-before-rollback.sql.gz > /dev/null
-sudo cp -p .env /opt/tessery/keep/env-before-rollback
+docker compose exec -T postgres pg_dump -U tessery -d tessery | gzip -c > /opt/tessery/keep/database-before-rollback.sql.gz
+cp -p .env /opt/tessery/keep/env-before-rollback
 ls -lh /opt/tessery/keep
 ```
 
