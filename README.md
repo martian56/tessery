@@ -149,6 +149,8 @@ described in [`deploy/.env.example`](deploy/.env.example). Set `TESSERY_IMAGE_TA
 **Updates.** Instance admins update from Instance admin, Updates, by hand or automatically inside a daily window,
 and can roll back to the previous version from the same page.
 
+**Status.** The uptime of our own instance is public on the [status page](https://stats.uptimerobot.com/BTqYQfk076).
+
 Back up `.env`. `TESSERY_SECRET_KEY` encrypts environment secrets, git credentials and provider credentials and
 cannot be recovered.
 
