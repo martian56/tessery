@@ -8,6 +8,8 @@ All commands are run on the server, in the folder where Tessery is installed (`/
 cd /opt/tessery
 ```
 
+Run the `docker compose` commands as root or as a user in the `docker` group. Run the scripts (`rollback.sh`, `backup.sh`) with `sudo`, as shown below.
+
 ## 1. How alerts arrive and who looks first
 
 UptimeRobot checks `https://tessery.fermohost.dev/api/health` every 5 minutes and sends an email when it stops answering. The same monitor feeds the public [status page](https://stats.uptimerobot.com/BTqYQfk076). On the free plan the alert goes to the email of the UptimeRobot account owner only.
@@ -44,7 +46,7 @@ A healthy server answers `200` with `"status":"ok"`. A server that is up but has
 | `engine` | The server's deploy engine does not answer | `docker compose logs --tail 100 server` |
 | `worker` | The worker has not written its heartbeat, or has stopped | `docker compose logs --tail 100 worker` |
 
-Right after a start or restart, `/api/health` can answer `503` for a minute or two until the worker has written its first heartbeat. Wait two minutes before you decide something is wrong.
+Right after a start or restart, only the `worker` field can be `false` for a minute or two, until the worker has written its first heartbeat. Give that one up to two minutes. If `database`, `redis`, `queue` or `engine` is `false`, do not wait: start on it straight away.
 
 If the command does not answer at all, the server container is not running or the site is not reachable. Run:
 
@@ -83,11 +85,31 @@ sudo /opt/tessery/rollback.sh          # lists the last ten published versions
 sudo /opt/tessery/rollback.sh 0.3.0    # rolls back to 0.3.0
 ```
 
-Before you confirm, read the database warning the script prints. If the newer version changed the database, rolling back undoes those changes and drops the data they added, so take a backup first:
+Before you confirm, read the database warning the script prints. If the newer version changed the database, rolling back undoes those changes and drops the data they added, so you need a backup first.
+
+`backup.sh` keeps only the last seven archives and deletes the older ones, so first set the newest existing archive aside (skip this if there is none yet):
+
+```sh
+sudo mkdir -p /opt/tessery/keep
+sudo cp -p "$(ls -1t /opt/tessery/backups/tessery-*.tar.gz | head -n 1)" /opt/tessery/keep/
+```
+
+Then take a new backup:
 
 ```sh
 sudo /opt/tessery/backup.sh
 ```
+
+`backup.sh` needs `postgres`, `server` and `seaweedfs` to be running. If the server will not start, it fails and writes no archive. In that case save the database and `.env` by hand (Postgres keeps running, so this works). This is only a database dump, not a full archive for `restore.sh`:
+
+```sh
+cd /opt/tessery
+sudo docker compose exec -T postgres pg_dump -U tessery -d tessery | gzip -c | sudo tee /opt/tessery/keep/database-before-rollback.sql.gz > /dev/null
+sudo cp -p .env /opt/tessery/keep/env-before-rollback
+ls -lh /opt/tessery/keep
+```
+
+Do not confirm a rollback that drops data if the backup failed or the file is empty. If you cannot make a backup, stop and ask for help.
 
 Full details, including what happens to automatic updates and why the rollback does not show in the Updates history, are in [Rolling back](../self-hosting.md#rolling-back).
 
@@ -101,10 +123,11 @@ Restart only the service that failed, not everything:
 docker compose restart worker
 ```
 
-The service names are `server`, `worker`, `caddy`, `postgres`, `redis`, `seaweedfs` and `rabbitmq`. Then check that it came back:
+The service names are `server`, `worker`, `caddy`, `postgres`, `redis`, `seaweedfs` and `rabbitmq`. Then check that it came back. The worker's heartbeat lasts 10 seconds, so right after you restart `worker` the old heartbeat can still make the health check look fine. Wait about 15 seconds first:
 
 ```sh
 docker compose ps
+sleep 15
 docker compose exec -T server curl -sS http://127.0.0.1:8080/api/health
 ```
 
