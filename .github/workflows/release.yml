@@ -91,7 +91,7 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ env.VERSION }}
-            ${{ contains(env.VERSION, '-') && '' || format('{0}:latest', env.IMAGE) }}
+            ${{ !contains(env.VERSION, '-') && format('{0}:latest', env.IMAGE) || '' }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
 
