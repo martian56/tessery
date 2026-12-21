@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="#video">Video</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#traces-built-in">Traces</a> ·
   <a href="#screenshots">Screenshots</a> ·
@@ -45,6 +46,23 @@ building on it by hand, and Tessery merges your changes with what the design gen
 
 **Live instance:** [tessery.fermohost.dev](https://tessery.fermohost.dev), running the latest release, with its
 uptime on the [status page](https://stats.uptimerobot.com/BTqYQfk076).
+
+## Video
+
+[Watch the walkthrough on YouTube](https://www.youtube.com/watch?v=GwntwWIp3pI): the repository, the app in Docker,
+the tests, the design patterns, a change going from pull request to production in one take, and a broken release
+being rolled back.
+
+| Segment | Timestamp |
+|---|---|
+| Introduction | [00:00](https://www.youtube.com/watch?v=GwntwWIp3pI&t=0s) |
+| PW#1–2 Repository tour | [00:58](https://www.youtube.com/watch?v=GwntwWIp3pI&t=58s) |
+| PW#2, PW#5 App and container | [02:26](https://www.youtube.com/watch?v=GwntwWIp3pI&t=146s) |
+| PW#3 Tests | [03:37](https://www.youtube.com/watch?v=GwntwWIp3pI&t=217s) |
+| Design patterns | [04:00](https://www.youtube.com/watch?v=GwntwWIp3pI&t=240s) |
+| PW#4, PW#6, PW#7 Commit to production | [05:14](https://www.youtube.com/watch?v=GwntwWIp3pI&t=314s) |
+| PW#8 Failure and recovery | [09:41](https://www.youtube.com/watch?v=GwntwWIp3pI&t=581s) |
+| Wrap-up | [13:34](https://www.youtube.com/watch?v=GwntwWIp3pI&t=814s) |
 
 ## How it works
 
