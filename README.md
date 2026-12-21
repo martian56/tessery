@@ -25,6 +25,7 @@
   <a href="#features">Features</a> ·
   <a href="#self-hosting">Self-hosting</a> ·
   <a href="#development">Development</a> ·
+  <a href="#team">Team</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -41,6 +42,9 @@ releases them through development, staging and production.
 
 Everything runs on machines you control. Generated code is ordinary code in your repository, so you can keep
 building on it by hand, and Tessery merges your changes with what the design generates.
+
+**Live instance:** [tessery.fermohost.dev](https://tessery.fermohost.dev), running the latest release, with its
+uptime on the [status page](https://stats.uptimerobot.com/BTqYQfk076).
 
 ## How it works
 
@@ -212,8 +216,81 @@ cd packages/core && npm test
 cd apps/web && npm test                                # or npm run test:watch while you work
 ```
 
+The core and web tests need only Node. The Rust tests run against a real Postgres, Redis and RabbitMQ, which
+`docker compose up -d` starts.
+
 `npm run test:coverage` in `apps/web` writes a coverage report to `apps/web/coverage/`. Open `index.html` there to
 see which lines the tests reach.
+
+### Running in Docker
+
+`apps/server/Dockerfile` is a multi-stage build: one stage builds the web app with Node, one compiles the Rust
+binaries, and the final images hold only the binaries and the built web app. It has a `server` and a `worker`
+target. To build and run them next to the development services:
+
+```sh
+docker compose up -d
+docker build -f apps/server/Dockerfile --target server -t tessery-server .
+docker build -f apps/server/Dockerfile --target worker -t tessery-worker .
+
+cat > tessery.env <<EOF
+TESSERY_DATABASE_URL=postgres://tessery:tessery@postgres:5432/tessery
+TESSERY_REDIS_URL=redis://redis:6379
+TESSERY_AMQP_URL=amqp://tessery:tessery@rabbitmq:5672/%2f
+TESSERY_BIND=0.0.0.0:8080
+TESSERY_WEB_DIR=/srv/web
+TESSERY_COOKIE_SECURE=false
+TESSERY_DATA_DIR=/var/lib/tessery
+TESSERY_SECRET_KEY=$(openssl rand -hex 32)
+TESSERY_S3_ENDPOINT=http://seaweedfs:8333
+TESSERY_S3_ACCESS_KEY=tessery
+TESSERY_S3_SECRET_KEY=tessery-dev-secret
+EOF
+
+docker run -d --name tessery-server --network tessery_default --env-file tessery.env -p 8080:8080 tessery-server
+docker run -d --name tessery-worker --network tessery_default --env-file tessery.env tessery-worker
+curl http://127.0.0.1:8080/api/health
+```
+
+Then open http://127.0.0.1:8080. On Windows, run these in Git Bash with `MSYS_NO_PATHCONV=1` set, so paths such as
+`/srv/web` reach Docker unchanged. Production installs use the published images instead; see
+[Self-hosting](#self-hosting).
+
+### From commit to production
+
+Tessery itself ships through this pipeline:
+
+```mermaid
+flowchart LR
+  PR[Pull request] --> CI[CI: ci.yml]
+  CI -->|every check passes| Main[Merge to main]
+  Main --> Tag[Version tag such as v0.5.1]
+  Tag --> Release[release.yml]
+  Release --> GHCR[Images on GHCR and a GitHub release]
+  GHCR --> Update[Instances update from Instance admin, Updates]
+  Update --> Health[Health check, monitoring and rollback]
+```
+
+1. Every change is a pull request. [`ci.yml`](.github/workflows/ci.yml) runs Rust formatting, Clippy, the Rust
+   tests in three parallel parts, the core and web checks, and Terraform validation. `main` is protected, so a
+   change only merges when every check passes.
+2. A maintainer bumps the version and pushes a tag. [`release.yml`](.github/workflows/release.yml) builds the
+   server and worker images, pushes them to GitHub Container Registry and publishes a GitHub release with notes.
+   See [docs/releasing.md](docs/releasing.md).
+3. Instances find the release on their update channel and update by hand or inside a daily window. A separate
+   updater container pulls the new images and restarts the server and worker.
+4. `/api/health` checks the database, Redis, RabbitMQ, the code generation engine and the worker heartbeat, and
+   UptimeRobot watches it on the live instance. A bad version is rolled back from the Updates page, or with
+   `rollback.sh` when the app won't start, which also undoes the database migrations the older version doesn't
+   have.
+
+### Design patterns
+
+| Pattern | Where | Why it fits |
+|---|---|---|
+| Command | [`packages/core/src/domain/ops/index.ts`](packages/core/src/domain/ops/index.ts) (`OPS`, `runOp`) and [`apps/web/src/store/projectSlice.ts`](apps/web/src/store/projectSlice.ts) | Every change to a design is a named operation run through one function. Because every edit takes the same path, the store keeps past and future copies for undo and redo, and AI agents on the MCP server edit designs with the same operations. |
+| Strategy | [`packages/core/src/codegen/services/index.ts`](packages/core/src/codegen/services/index.ts) (`GENERATORS`) | Services are generated in fourteen languages. The map picks a generator by language, and each one takes the same service model and returns files, so adding a language is one entry and no caller changes. |
+| Adapter | [`apps/server/crates/tessery-notify/src/lib.rs`](apps/server/crates/tessery-notify/src/lib.rs) (`payload`, `deliver`) | Release notifications go to Slack, Discord, Telegram or a webhook, each with its own payload. `payload` turns one event into each service's format and `deliver` sends it, so the deploy code doesn't know which service it talks to. |
 
 ### Repository layout
 
@@ -223,6 +300,16 @@ see which lines the tests reach.
 | `apps/server` | Rust workspace: `tessery-api` (HTTP server), `tessery-worker` (jobs and deploys), `tessery-db`, `tessery-git`, `tessery-engine`, `tessery-mq`, `tessery-notify`, `tessery-core` |
 | `packages/core` | TypeScript design model and code generators, used by the browser and by the server through a pool of Node processes |
 | `deploy` | Install, backup and restore scripts and the production Compose file |
+
+## Team
+
+| Name | GitHub | Worked on |
+|---|---|---|
+| Fuad Alizada | [@martian56](https://github.com/martian56) | The core platform: the design canvas and editors, the code generators, deploys, the API and the web app, and releases |
+| Murad Atlukhanov | [@atlukhanovmurad2-ui](https://github.com/atlukhanovmurad2-ui) | The web test suite with Vitest and Testing Library, the nightly and split code generation CI, and Terraform from the pipeline |
+| Nadir Azizov | [@n1azizov](https://github.com/n1azizov) | CI: formatting, Clippy and tests in parallel jobs with caching, plus HTTPS and autoscaling on Kubernetes and Terraform for every provider |
+| Nasrin Asadli | [@nesrines](https://github.com/nesrines) | The release workflow to GHCR and GitHub Releases, updating and rolling back from the app, and the self-hosting and releasing guides |
+| Tofig Alizada | [@satoth647-oss](https://github.com/satoth647-oss) | The worker heartbeat and health check, JSON logs, the rollback script, and uptime monitoring with a status page |
 
 ## Contributing
 
