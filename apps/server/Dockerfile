@@ -1,4 +1,4 @@
-FROM node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS web
+FROM node:25-trixie-slim@sha256:aabbe39553d15ede8a97cc60c9e1a97034ff772afcf696ea42b94e7f5f2ec71b AS web
 WORKDIR /repo
 COPY packages/core/package.json packages/core/package-lock.json packages/core/
 RUN cd packages/core && npm ci
