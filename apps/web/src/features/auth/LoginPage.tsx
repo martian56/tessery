@@ -53,7 +53,7 @@ export function LoginPage() {
     )
   }
   return (
-    <AuthLayout title="Sign in">
+    <AuthLayout title="Sign in to Tessery">
       <form className={s.form} onSubmit={submit}>
         {sso?.enabled && (
           <>
