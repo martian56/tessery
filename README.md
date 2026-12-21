@@ -229,11 +229,11 @@ binaries, and the final images hold only the binaries and the built web app. It 
 target. To build and run them next to the development services:
 
 ```sh
-docker compose up -d
+docker compose up -d --wait
 docker build -f apps/server/Dockerfile --target server -t tessery-server .
 docker build -f apps/server/Dockerfile --target worker -t tessery-worker .
 
-cat > tessery.env <<EOF
+[ -f .env.docker ] || cat > .env.docker <<EOF
 TESSERY_DATABASE_URL=postgres://tessery:tessery@postgres:5432/tessery
 TESSERY_REDIS_URL=redis://redis:6379
 TESSERY_AMQP_URL=amqp://tessery:tessery@rabbitmq:5672/%2f
@@ -247,10 +247,18 @@ TESSERY_S3_ACCESS_KEY=tessery
 TESSERY_S3_SECRET_KEY=tessery-dev-secret
 EOF
 
-docker run -d --name tessery-server --network tessery_default --env-file tessery.env -p 8080:8080 tessery-server
-docker run -d --name tessery-worker --network tessery_default --env-file tessery.env tessery-worker
-curl http://127.0.0.1:8080/api/health
+docker run -d --name tessery-server --network tessery_default --env-file .env.docker \
+  -v tessery-docker-data:/var/lib/tessery -p 8080:8080 tessery-server
+docker run -d --name tessery-worker --network tessery_default --env-file .env.docker \
+  -v tessery-docker-data:/var/lib/tessery -v /var/run/docker.sock:/var/run/docker.sock \
+  --group-add "${DOCKER_GID:-0}" tessery-worker
+until curl -fs http://127.0.0.1:8080/api/health; do sleep 2; done
 ```
+
+`.env.docker` holds the secret key, so it's ignored by git and created only once: delete it only together with the
+database, because secrets saved with one key can't be read with another. The server and worker share the
+`tessery-docker-data` volume, where project repositories live. The worker deploys through the Docker socket; on
+Linux, set `DOCKER_GID=$(stat -c %g /var/run/docker.sock)` first, and on Docker Desktop the default works.
 
 Then open http://127.0.0.1:8080. On Windows, run these in Git Bash with `MSYS_NO_PATHCONV=1` set, so paths such as
 `/srv/web` reach Docker unchanged. Production installs use the published images instead; see
