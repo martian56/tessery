@@ -44,9 +44,6 @@ releases them through development, staging and production.
 Everything runs on machines you control. Generated code is ordinary code in your repository, so you can keep
 building on it by hand, and Tessery merges your changes with what the design generates.
 
-**Live instance:** [tessery.fermohost.dev](https://tessery.fermohost.dev), running the latest release, with its
-uptime on the [status page](https://stats.uptimerobot.com/BTqYQfk076).
-
 ## Video
 
 [Watch the walkthrough on YouTube](https://www.youtube.com/watch?v=GwntwWIp3pI): the repository, the app in Docker,
@@ -170,8 +167,6 @@ described in [`deploy/.env.example`](deploy/.env.example). Set `TESSERY_IMAGE_TA
 
 **Updates.** Instance admins update from Instance admin, Updates, by hand or automatically inside a daily window,
 and can roll back to the previous version from the same page.
-
-**Status.** The uptime of our own instance is public on the [status page](https://stats.uptimerobot.com/BTqYQfk076).
 
 Back up `.env`. `TESSERY_SECRET_KEY` encrypts environment secrets, git credentials and provider credentials and
 cannot be recovered.
@@ -305,8 +300,8 @@ flowchart LR
    See [docs/releasing.md](docs/releasing.md).
 3. Instances find the release on their update channel and update by hand or inside a daily window. A separate
    updater container pulls the new images and restarts the server and worker.
-4. `/api/health` checks the database, Redis, RabbitMQ, the code generation engine and the worker heartbeat, and
-   UptimeRobot watches it on the live instance. A bad version is rolled back from the Updates page, or with
+4. `/api/health` checks the database, Redis, RabbitMQ, the code generation engine and the worker heartbeat, so an
+   uptime monitor can watch it. A bad version is rolled back from the Updates page, or with
    `rollback.sh` when the app won't start, which also undoes the database migrations the older version doesn't
    have.
 
